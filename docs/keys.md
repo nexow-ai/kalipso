@@ -48,7 +48,7 @@ In the Terminal pane these go to the tab's program.
 | Enter | Pick the row, or run the command |
 | Esc | Close, or cancel |
 | `y` / `n` | Answer a question such as "Quit?" (Esc is no) |
-| Tab | In the Skills popover, turn the skill on or off. In the welcome, complete a folder's path |
+| Tab | In the Skills popover, turn the skill on or off. In the Markets popover, the next category (Shift+Tab: the one before). In the welcome, complete a folder's path |
 
 A row that runs a command shows its keys at the end, as a keycap, in the popovers and in F1's list.
 

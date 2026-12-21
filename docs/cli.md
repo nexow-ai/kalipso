@@ -101,18 +101,21 @@ marks the current one. A row that runs a command shows its keys at the end, as a
 
 ### Market quotes
 
-Next come market quotes, 60 of them:
+Next come market quotes, 75 of them:
 
-- **Indices and rates:** the VIX, S&P 500, Nasdaq, Dow Jones, Russell 2000, TSX, Bovespa, DAX, Euro
-  Stoxx 50, FTSE 100, CAC 40, IBEX 35, Nikkei 225, Hang Seng, Shanghai Composite, KOSPI, ASX 200,
-  Nifty 50, the US 10-year Treasury yield and the US dollar index.
-- **Commodities:** gold, silver, platinum, palladium, copper, aluminum, WTI and Brent oil, natural
-  gas, wheat, corn, soybeans, coffee and sugar.
+- **Stocks:** the S&P 500, Nasdaq, Dow Jones, Russell 2000, TSX, Bovespa, DAX, Euro Stoxx 50, FTSE
+  100, CAC 40, IBEX 35, Nikkei 225, Hang Seng, Shanghai Composite, KOSPI, ASX 200 and Nifty 50.
+- **Bonds:** the 3-month and 5, 10 and 30-year US Treasury yields, and the TLT, LQD, HYG and EMB
+  bond ETFs.
+- **Options:** the volatility that option prices imply, as Cboe's indices: the VIX, over three
+  months too, the Nasdaq 100's, crude oil's, gold's and the VIX's own, and the SKEW.
+- **Energy, metals and crops:** WTI and Brent oil, natural gas, gasoline and heating oil; gold,
+  silver, platinum, palladium, copper and aluminum; wheat, corn, soybeans, coffee and sugar.
 - **Crypto:** bitcoin, ether, Solana, TRON, XRP, BNB, Cardano and Dogecoin.
-- **Currencies:** the pound, euro, and Australian and New Zealand dollars against the US dollar, and
-  the US dollar against the yen, Swiss franc, Canadian dollar, Swedish krona, Norwegian krone,
-  Polish zloty, yuan, Indian rupee, South Korean won, Singapore dollar, Turkish lira, South African
-  rand, Mexican peso and Brazilian real.
+- **FX:** the US dollar index, the pound, euro, and Australian and New Zealand dollars against the
+  US dollar, and the US dollar against the yen, Swiss franc, Canadian dollar, Swedish krona,
+  Norwegian krone, Polish zloty, yuan, Indian rupee, South Korean won, Singapore dollar, Turkish
+  lira, South African rand, Mexican peso and Brazilian real.
 
 Each has its last price and its change with ▲ or ▼, in green or red. A market outside its session
 has a gray price, and all of them turn gray when Yahoo Finance hasn't answered for a few minutes.
@@ -124,9 +127,12 @@ A click opens the **Markets** popover with all of them:
 - **Timeframes:** tabs for the change over the last hour, four hours, day, week, month, quarter, half
   year, year, three, five and ten years (H1 to Y10). ←/→ or a click switch them, and the footer's
   quotes follow. Today's change (D1) until you pick another.
+- **Categories:** the buttons at the bottom list only the stocks, bonds, options, FX, crypto, energy,
+  metals or crops, or all of them. A click or Tab/Shift+Tab switch them. The footer keeps showing
+  all of them.
 - **A chart** of the quote under the mouse, or picked with ↑/↓, over that timeframe.
 - **Enter** on a quote opens its page on Yahoo Finance, and the last row turns the quotes off, which
-  also stops the requests (three a minute).
+  also stops the requests (four a minute).
 
 ### Branch and version
 
