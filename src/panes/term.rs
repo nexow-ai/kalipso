@@ -27,6 +27,8 @@ const SCROLLBACK: usize = 10_000;
 const READ_CHUNK: usize = 8192;
 /// The status records a tab keeps, as the Program Status Protocol asks at least.
 const MAX_RECORDS: usize = 64;
+/// The hyperlinks a tab keeps.
+const MAX_LINKS: usize = 256;
 /// Output this soon after a key is taken for its echo, not for work.
 const ECHO: Duration = Duration::from_secs(1);
 /// Output that goes on at least this long is taken for work, and that stops this long for done.
@@ -94,6 +96,11 @@ struct Hooks {
     records: Vec<(String, Status)>,
     /// Whether the program speaks the Program Status Protocol: it asked or reported.
     speaks: bool,
+    /// The hyperlinks (OSC 8) written: the cells of each one's text and its URL, the last written
+    /// last. Claude Code's pull request, `#345`, is one.
+    links: Vec<(Vec<vt100::Cell>, String)>,
+    /// The hyperlink being written: the row and column its text starts at, and its URL.
+    link: Option<(u16, u16, String)>,
 }
 
 impl Hooks {
@@ -139,6 +146,33 @@ impl Hooks {
             self.records.remove(0);
         }
     }
+
+    /// Ends the hyperlink being written, if any, and starts the one to `url`, unless it's empty.
+    fn hyperlink(&mut self, screen: &mut vt100::Screen, url: &[u8]) {
+        let (row, column) = screen.cursor_position();
+        if let Some((start_row, start, url)) = self.link.take()
+            && start_row == row
+        {
+            // Cells are read as they show, so from the bottom, where they were written.
+            let scrollback = screen.scrollback();
+            screen.set_scrollback(0);
+            let text: Vec<_> = (start..column)
+                .filter_map(|c| screen.cell(row, c).cloned())
+                .collect();
+            screen.set_scrollback(scrollback);
+            if text.iter().any(vt100::Cell::has_contents) {
+                self.links.retain(|(known, _)| *known != text);
+                self.links.push((text, url));
+                if self.links.len() > MAX_LINKS {
+                    self.links.remove(0);
+                }
+            }
+        }
+        // Only the web's: a program's output mustn't have a click open a file or another app.
+        self.link = (std::str::from_utf8(url).ok())
+            .filter(|url| url.starts_with("https://") || url.starts_with("http://"))
+            .map(|url| (row, column, url.to_owned()));
+    }
 }
 
 impl vt100::Callbacks for Hooks {
@@ -147,9 +181,9 @@ impl vt100::Callbacks for Hooks {
         self.title = Some(text.chars().filter(|c| !c.is_control()).take(24).collect());
     }
 
-    /// The launch script's own sequence, on while it waits to hear whether to install, and the
-    /// Program Status Protocol's.
-    fn unhandled_osc(&mut self, _: &mut vt100::Screen, params: &[&[u8]]) {
+    /// The launch script's own sequence, on while it waits to hear whether to install, the
+    /// Program Status Protocol's, and hyperlinks.
+    fn unhandled_osc(&mut self, screen: &mut vt100::Screen, params: &[&[u8]]) {
         match params {
             [b"kalipso-install", state] => self.asks_install = *state == b"on",
             // Asks whether reports are taken. The answer goes before that to the device
@@ -159,6 +193,8 @@ impl vt100::Callbacks for Hooks {
                 self.reply.extend(b"\x1b]7501;?\x1b\\");
             }
             [b"7501", body] => self.report(body),
+            // A URL's own `;` splits it.
+            [b"8", _, url @ ..] => self.hyperlink(screen, &url.join(&b';')),
             _ => {}
         }
     }
@@ -404,8 +440,8 @@ impl Term {
         self.send(bytes.into_bytes());
     }
 
-    /// The http(s) URL at `column`, `row` of the window, if there's one. A URL too long for
-    /// its row goes on at the start of the next.
+    /// The http(s) URL at `column`, `row` of the window, if there's one: a hyperlink's, or one
+    /// written out. That one goes on at the start of the next row if it's too long for its own.
     pub fn url_at(&self, column: u16, row: u16) -> Option<String> {
         let screen = self.parser.screen();
         let (rows, cols) = screen.size();
@@ -415,6 +451,23 @@ impl Term {
         );
         if row >= rows || col >= cols {
             return None;
+        }
+        // ponytail: vt100 keeps no hyperlinks, so one is known by its cells, their text and style.
+        // Of two that look the same the last written opens, and one that wraps by itself is missed.
+        let linked = self
+            .parser
+            .callbacks()
+            .links
+            .iter()
+            .rev()
+            .find(|(text, _)| {
+                let first = (col + 1).saturating_sub(text.len() as u16);
+                (first..=col).any(|start| {
+                    (text.iter().zip(start..)).all(|(cell, c)| screen.cell(row, c) == Some(cell))
+                })
+            });
+        if let Some((_, url)) = linked {
+            return Some(url.clone());
         }
         // One char per cell, so a char's index is its column.
         let text = |r: u16| -> Vec<char> {
