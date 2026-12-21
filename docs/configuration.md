@@ -84,8 +84,8 @@ ignore:
   only then. See [Troubleshooting](troubleshooting.md#wezterm).
 - The Kalipso window's `kalipso.lua` follows the rest: `KALIPSO_OPACITY`, the **Layout** popover's
   opacity; `KALIPSO_THEME`, the theme, so its splits wear it too; `KALIPSO_DO`, a split, a new
-  project tab or window, or the next or previous one; and `KALIPSO_EDGE`, set when Alt+←/→ would
-  walk out of kalipso-cli's tabs and into a split.
+  project tab or window, or the next or previous one; and `KALIPSO_EDGE`, set when Alt+←/→, held
+  or tapped before the arrow, would leave kalipso-cli's tabs or panes for a split.
 
 ## What it writes elsewhere
 
