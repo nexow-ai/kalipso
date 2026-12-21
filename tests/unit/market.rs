@@ -135,3 +135,19 @@ fn changes_reach_back_to_the_last_close_before_their_timeframe() {
         "all of D1's"
     );
 }
+
+#[test]
+fn every_quote_has_a_category_and_every_category_quotes() {
+    for (label, _, _, category) in SYMBOLS {
+        assert!(
+            CATEGORIES[ALL + 1..].contains(&category),
+            "{label}: {category}"
+        );
+    }
+    for category in &CATEGORIES[ALL + 1..] {
+        assert!(
+            SYMBOLS.iter().any(|symbol| symbol.3 == *category),
+            "{category}"
+        );
+    }
+}

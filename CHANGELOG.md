@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.44.0](https://github.com/nexow-ai/kalipso/compare/v0.43.0...v0.44.0) (2026-12-21)
+
+### Features
+
+* **footer:** add 33 market quotes, with TRON and exotic currencies ([0adbcd2](https://github.com/nexow-ai/kalipso/commit/0adbcd227dffed3ffea1983d78c9a06dae4adb4d))
+* **footer:** pick the Markets popover's quotes by category ([5f76aca](https://github.com/nexow-ai/kalipso/commit/5f76acaff6122671d8db57b5e61cfd706c2c87de))
+
 ## [0.43.0](https://github.com/nexow-ai/kalipso/compare/v0.42.0...v0.43.0) (2026-12-21)
 
 ### Features

@@ -35,6 +35,20 @@ wide editor, wide terminal, or editor and terminal half each. In the Kalipso win
 window's opacity, from 40% to 100% (70% by default). It also chooses whether the Explorer shows
 dotfiles and ignored files, and whether the footer shows market quotes.
 
+## Follow the markets
+
+Click a quote in the footer, or press F1 and type "markets".
+
+```keys
+↑, ↓  Pick a quote, with its chart beside the list
+←, →  Its change over the last hour, day, week and on to ten years. The footer's quotes follow
+Tab, Shift+Tab  Only the stocks, bonds, options, FX, crypto, energy, metals or crops
+Enter  Open its page on Yahoo Finance
+```
+
+Typing finds one by name, and the last row turns the quotes off. See
+[Market quotes](../cli.md#market-quotes).
+
 ## Turn on a language server
 
 Kalipso uses rust-analyzer, pyright or pylsp, typescript-language-server, gopls and clangd when they
