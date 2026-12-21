@@ -197,9 +197,9 @@ Of the agents, Claude Code goes furthest: it also connects to the editor.
   machine's CPU, RAM, GPU, disk and network, and of what Kalipso and its project tabs use).
 - Twenty themes, five of them gradients, and six accent colors, previewed as you move over them.
   They color Claude Code and shells too.
-- Live market quotes: stock indices, the US 10-year yield, gold, oil, crypto and currencies. A click lists them
-  all, with tabs for their change over the last hour to the last ten years and a chart of the one under the
-  mouse, and they turn off from there.
+- Live market quotes: stock indices, bonds, volatility, currencies, crypto, energy, metals and crops. A
+  click lists them all or by category, with tabs for their change over the last hour to the last ten years
+  and a chart of the one under the mouse, and they turn off from there.
 - The branch, how far it is ahead of and behind its upstream, and how many files have changed.
 
 ### Several projects in one window

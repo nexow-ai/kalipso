@@ -632,7 +632,7 @@ fn the_ticker_opens_markets_where_a_quote_opens_its_page_and_quotes_turn_off() {
     };
     assert!(title.starts_with("Markets · updated"), "{title}");
     assert_eq!(
-        items[..3],
+        [0, 1, 2].map(|row| items[row].trim_end()),
         [
             "BTC   48,111.61  ▼2.99%  Bitcoin in US dollars",
             "EUR      1.0850  ▲0.10%  EUR/USD",
@@ -729,6 +729,66 @@ fn the_markets_tabs_pick_the_timeframe_of_the_changes() {
         press(&mut app, KeyCode::Left, KeyModifiers::NONE);
     }
     assert_eq!(label(&app), "H1", "it stops at the first");
+}
+
+#[test]
+fn the_markets_buttons_pick_the_category_and_stay_under_the_mouse() {
+    let mut app = test_app();
+    let all: Vec<_> = (market::SYMBOLS.iter())
+        .map(|&(label, ..)| market::quote(label, 1.0, 1.0))
+        .collect();
+    app.handle(Event::Quotes(app.timeframe, Some(all.clone())));
+    app.run_command(commands::popover_command(Popover::Markets));
+    let buttons = " All  Stocks  Bonds  Options  FX  Crypto  Energy  Metals  Crops ";
+    let at = find_on_screen(&mut app, buttons);
+    let crypto = find_on_screen(&mut app, "Crypto  Energy");
+    press(&mut app, KeyCode::Down, KeyModifiers::NONE);
+    click(&mut app, crypto);
+    let screen = screen_text(&mut app);
+    for (label, _, name, category) in market::SYMBOLS {
+        let shown = app.markets_rows().iter().any(|row| row.contains(name));
+        assert_eq!(shown, category == "Crypto", "{label}");
+    }
+    assert!(screen.contains("TRON in US dollars"), "{screen}");
+    assert!(screen.contains(SHOW_QUOTES), "the setting stays: {screen}");
+    assert_eq!(
+        app.picked_quote().map(|q| q.label),
+        Some("BTC"),
+        "the first"
+    );
+    assert_eq!(find_on_screen(&mut app, buttons), at, "with fewer rows too");
+
+    // What's typed looks in the category, and news keeps to it.
+    type_text(&mut app, "tron");
+    app.handle(Event::Quotes(app.timeframe, Some(all)));
+    assert_eq!(app.picked_quote().map(|q| q.label), Some("TRX"));
+    assert_eq!(find_on_screen(&mut app, buttons), at);
+    for _ in 0.."tron".len() {
+        press(&mut app, KeyCode::Backspace, KeyModifiers::NONE);
+    }
+
+    let picked = |app: &App| market::CATEGORIES[app.category];
+    press(&mut app, KeyCode::Tab, KeyModifiers::NONE);
+    assert_eq!(picked(&app), "Energy");
+    press(&mut app, KeyCode::BackTab, KeyModifiers::SHIFT);
+    press(&mut app, KeyCode::BackTab, KeyModifiers::SHIFT);
+    assert_eq!(picked(&app), "FX");
+    for _ in 0..5 {
+        press(&mut app, KeyCode::Tab, KeyModifiers::NONE);
+    }
+    assert_eq!(picked(&app), "All", "round from the last");
+    assert_eq!(app.markets_rows().len(), market::SYMBOLS.len() + 1);
+
+    // That was in the middle, as nothing was drawn yet. Above the ticker they stay put too.
+    press(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+    let ticker = find_on_screen(&mut app, "VIX 1.00");
+    click(&mut app, ticker);
+    let above = find_on_screen(&mut app, buttons);
+    assert_ne!(above, at);
+    for _ in market::CATEGORIES {
+        press(&mut app, KeyCode::Tab, KeyModifiers::NONE);
+        assert_eq!(find_on_screen(&mut app, buttons), above);
+    }
 }
 
 #[test]

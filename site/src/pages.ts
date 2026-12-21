@@ -92,7 +92,7 @@ export function privacy(root: string) {
             [
               ['Every hour', '<code>github.com</code>', 'Asks which release is the latest: no data about you, only the request. Turn off “Check for updates every hour” under the version button at the right end of kalipso-cli’s footer.'],
               ['You accept an update', '<code>github.com</code>, <code>raw.githubusercontent.com</code>', 'Downloads the installer and the release, and checks its SHA-256.'],
-              ['Every minute', '<code>query1.finance.yahoo.com</code>', 'Fetches the footer’s market quotes: the same list of symbols for everyone. Turn off “Show market quotes in the footer” in the Layout popover.'],
+              ['Every minute', '<code>query1.finance.yahoo.com</code>', 'Fetches the footer’s market quotes, in four requests: the same list of symbols for everyone. Turn off “Show market quotes in the footer” in the Layout or Markets popover.'],
               ['You type y to install an agent', 'That agent’s vendor', 'Runs the agent’s official installer, which downloads it.'],
             ],
           ) +

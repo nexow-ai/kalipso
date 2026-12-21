@@ -233,17 +233,23 @@ pub fn rank(items: &[String], filter: &str) -> Vec<usize> {
     scored.into_iter().map(|(_, index)| index).collect()
 }
 
-/// A footer popover: a list right above its button, or in the middle when F1 opened it, under
-/// its `tabs` if it has any, with the active one's index, or else small charts, `tiles`. Its
-/// settings have a ✓ when `is_set`, given each row's index in `items` and its text. Returns
-/// where it is, where each row is and where each tab is.
+/// A popover's row of tabs, if it has one: their titles and the active one's index.
+pub type TabRow<'a> = Option<(&'a [String], usize)>;
+
+/// A footer popover: a list right above its button, or in the middle when F1 opened it, between
+/// its rows of `tabs`, at the top and at the bottom, or else small charts, `tiles`. Its settings
+/// have a ✓ when `is_set`, given each row's index in `items` and its text. Returns where it is,
+/// where each row is and where each tab of both rows is.
+///
+/// A popover grows up from its button, so tabs that change how many rows it has go at the bottom,
+/// where they stay under the mouse.
 fn draw_popover(
     frame: &mut Frame,
     modal: &Modal,
     is_set: &dyn Fn(usize, &str) -> Option<bool>,
-    tabs: Option<(&[String], usize)>,
+    tabs: [TabRow; 2],
     tiles: Option<&[Tile]>,
-) -> (Rect, TabHits, TabHits) {
+) -> (Rect, TabHits, [TabHits; 2]) {
     let Modal::Pick {
         title,
         items,
@@ -254,7 +260,7 @@ fn draw_popover(
         then,
     } = modal
     else {
-        return (Rect::default(), TabHits::default(), TabHits::default());
+        return Default::default();
     };
     let keys = matches!(then, Then::Popover(kind) if kind.shows_keys());
     let screen = frame.area();
@@ -277,14 +283,24 @@ fn draw_popover(
             (shown.len().clamp(1, POPOVER_ROWS) as u16, width)
         }
     };
-    let rows = rows + u16::from(tabs.is_some());
-    let width = width.min(screen.width);
+    let rows = rows + tabs.iter().flatten().count() as u16;
+    let tabs_width = (tabs.iter().flatten())
+        .map(|(titles, _)| titles.iter().map(|title| title.width() + 2).sum::<usize>() + 2)
+        .max()
+        .unwrap_or(0) as u16;
+    let width = width.max(tabs_width).min(screen.width);
     let area = match anchor {
         Some(anchor) => beside(*anchor, width, rows + 2, screen),
         None => {
             let height = (rows + 2).min(screen.height);
+            // Tabs at the bottom stay where they are with the most rows.
+            let tallest = match tabs[1] {
+                Some(_) => (POPOVER_ROWS as u16 + 4).min(screen.height),
+                None => height,
+            };
             let x = screen.x + (screen.width - width) / 2;
-            Rect::new(x, screen.y + (screen.height - height) / 3, width, height)
+            let y = screen.y + (screen.height - tallest) / 3 + tallest - height;
+            Rect::new(x, y, width, height)
         }
     };
     let mut block = popup_block(title);
@@ -299,14 +315,21 @@ fn draw_popover(
     frame.render_widget(Clear, area);
     frame.render_widget(block, area);
     let mut hits = Vec::new();
-    let mut tab_hits = TabHits::default();
-    if let Some((titles, active)) = tabs
-        && !inner.is_empty()
-    {
-        let (line, at) = tab_line(titles, &[], active, Rect { height: 1, ..inner });
-        frame.render_widget(Paragraph::new(line), inner);
-        tab_hits = at;
-        inner.y += 1;
+    let mut tab_hits = <[TabHits; 2]>::default();
+    for (at, tabs) in tabs.into_iter().enumerate() {
+        let Some((titles, active)) = tabs.filter(|_| !inner.is_empty()) else {
+            continue;
+        };
+        let y = [inner.y, inner.bottom() - 1][at];
+        let rect = Rect {
+            y,
+            height: 1,
+            ..inner
+        };
+        let (line, hits) = tab_line(titles, &[], active, rect);
+        frame.render_widget(Paragraph::new(line), rect);
+        tab_hits[at] = hits;
+        inner.y += u16::from(at == 0);
         inner.height -= 1;
     }
     if inner.is_empty() {
@@ -624,16 +647,16 @@ pub fn draw_modal(
     modal: &Modal,
     anchor: Option<Rect>,
     is_set: &dyn Fn(usize, &str) -> Option<bool>,
-    tabs: Option<(&[String], usize)>,
+    tabs: [TabRow; 2],
     tiles: Option<&[Tile]>,
-) -> (Rect, TabHits, TabHits) {
+) -> (Rect, TabHits, [TabHits; 2]) {
     match modal {
         Modal::Pick {
             then: Then::Popover(_),
             ..
         } => return draw_popover(frame, modal, is_set, tabs, tiles),
         // Drawn by `draw_shell`, which changes its size.
-        Modal::Shell { .. } => return (Rect::default(), TabHits::default(), TabHits::default()),
+        Modal::Shell { .. } => return Default::default(),
         _ => {}
     }
     let screen = frame.area();
@@ -702,7 +725,7 @@ pub fn draw_modal(
     frame.render_widget(block, area);
     let mut hits = Vec::new();
     if inner.is_empty() {
-        return (area, TabHits(hits), TabHits::default()); // Too small to show anything inside the border.
+        return (area, TabHits(hits), Default::default()); // Too small to show anything inside the border.
     }
     match modal {
         Modal::Shell { .. } => {}
@@ -775,5 +798,5 @@ pub fn draw_modal(
             frame.set_cursor_position((inner.x + 8 + filter.width() as u16, inner.y));
         }
     }
-    (area, TabHits(hits), TabHits::default())
+    (area, TabHits(hits), Default::default())
 }
