@@ -558,8 +558,8 @@ pub struct App {
     /// Where the open popup is and its rows (positions in `shown`), from the last draw.
     modal_area: Rect,
     modal_hits: TabHits,
-    /// Where the open popover's tabs are, from the last draw.
-    modal_tabs: TabHits,
+    /// Where the open popover's tabs are, at its top and bottom, from the last draw.
+    modal_tabs: [TabHits; 2],
     /// The button the open popup came from, clicked or pressed by its key, for the popup to
     /// open by it, as do any it leads to. `None` centers it.
     anchor: Option<Rect>,
@@ -586,6 +586,8 @@ pub struct App {
     show_quotes: bool,
     /// The quotes' timeframe, an index into `market::TIMEFRAMES`: the Markets popover's tabs.
     timeframe: usize,
+    /// The quotes the Markets popover lists, an index into `market::CATEGORIES`: its bottom tabs.
+    category: usize,
     /// The quote picked in the Markets popover when the timeframe changed, to pick again when
     /// the new quotes come.
     repick: Option<&'static str>,
@@ -707,7 +709,7 @@ impl App {
             footer: Vec::new(),
             modal_area: Rect::default(),
             modal_hits: TabHits::default(),
-            modal_tabs: TabHits::default(),
+            modal_tabs: Default::default(),
             anchor: None,
             previewing: false,
             session: Value::Null,
@@ -721,6 +723,7 @@ impl App {
             quotes_failed: false,
             show_quotes: true,
             timeframe: market::D1,
+            category: market::ALL,
             repick: None,
             hover: None,
             ask: None,
@@ -819,6 +822,15 @@ impl App {
         self.refresh_markets();
         let label = market::TIMEFRAMES[timeframe].0;
         self.save_setting("market_timeframe", json!(label));
+    }
+
+    /// The Markets popover's bottom tab `category`: lists only its quotes, from the first.
+    fn change_category(&mut self, category: usize) {
+        self.category = category;
+        self.refresh_markets();
+        if let Some(Modal::Pick { selected, .. }) = &mut self.modal {
+            *selected = 0;
+        }
     }
 
     fn set_auto_update(&mut self, on: bool) {
@@ -4059,7 +4071,18 @@ impl App {
                 match key.code {
                     KeyCode::Esc => return self.close_modal(),
                     KeyCode::Enter => return self.choose(),
-                    KeyCode::Tab => return self.toggle_skill(),
+                    KeyCode::Tab | KeyCode::BackTab => {
+                        let later = key.code == KeyCode::Tab;
+                        return match self.popover() {
+                            Some(Popover::Markets) => {
+                                let count = market::CATEGORIES.len();
+                                let step = if later { 1 } else { count - 1 };
+                                self.change_category((self.category + step) % count);
+                            }
+                            _ if later => self.toggle_skill(),
+                            _ => {}
+                        };
+                    }
                     KeyCode::Left | KeyCode::Right => {
                         return self.step_tab(key.code == KeyCode::Right);
                     }
@@ -4218,7 +4241,8 @@ impl App {
             return;
         }
         let row = self.modal_hits.at(mouse.column, mouse.row);
-        let tab = self.modal_tabs.at(mouse.column, mouse.row);
+        let [tab, category] =
+            (self.modal_tabs.each_ref()).map(|tabs| tabs.at(mouse.column, mouse.row));
         let inside = (self.modal_area).contains(Position::new(mouse.column, mouse.row));
         // The ✓ column, inside the border.
         let on_check = mouse.column <= self.modal_area.x + 2;
@@ -4253,6 +4277,9 @@ impl App {
                 self.needs_draw = true;
                 if let Some(tab) = tab {
                     return self.pick_tab(tab);
+                }
+                if let Some(category) = category {
+                    return self.change_category(category);
                 }
                 if let Some(row) = row {
                     *selected = row;
@@ -5048,18 +5075,22 @@ impl App {
             (self.modal_area, self.modal_hits) = draw_shell(frame, term, &shown, self.anchor);
         } else if let Some(modal) = &self.modal {
             let timeframes = market::TIMEFRAMES.map(|(label, ..)| label.to_owned());
+            let categories = market::CATEGORIES.map(str::to_owned);
             let stats_tabs = stats::TABS.map(str::to_owned);
             let (tabs, tiles) = match self.popover() {
-                Some(Popover::Markets) => (Some((&timeframes[..], self.timeframe)), None),
+                Some(Popover::Markets) => {
+                    let timeframes = Some((&timeframes[..], self.timeframe));
+                    ([timeframes, Some((&categories[..], self.category))], None)
+                }
                 Some(Popover::Stats) => {
                     let tiles = match self.stats_tab {
                         stats::MACHINE => Some(&self.usage.machine[..]),
                         stats::KALIPSO => Some(&self.usage.kalipso[..]),
                         _ => None,
                     };
-                    (Some((&stats_tabs[..], self.stats_tab)), tiles)
+                    ([Some((&stats_tabs[..], self.stats_tab)), None], tiles)
                 }
-                _ => (None, None),
+                _ => ([None, None], None),
             };
             let is_set = |index, item: &str| match modal {
                 Modal::Pick {
@@ -5365,7 +5396,8 @@ impl App {
         }
     }
 
-    /// A row per quote, which opens its page on Yahoo Finance, then the setting.
+    /// A row per quote of the picked category, which opens its page on Yahoo Finance, then the
+    /// setting. The rows are as wide in every category, so the popover's buttons stay put.
     fn markets_rows(&self) -> Vec<String> {
         let price_width = (self.quotes.iter())
             .map(|quote| quote.price_text().len())
@@ -5379,19 +5411,31 @@ impl App {
             .map(|quote| quote.change_text().chars().count() + 1)
             .max()
             .unwrap_or(0);
+        let name = |quote: &market::Quote| {
+            format!(
+                "{}{}",
+                quote.name,
+                if quote.open { "" } else { " · closed" }
+            )
+        };
+        let name_width = (self.quotes.iter())
+            .map(|quote| name(quote).chars().count())
+            .max()
+            .unwrap_or(0);
+        let category = market::CATEGORIES[self.category];
         let mut rows: Vec<String> = (self.quotes.iter())
+            .filter(|quote| self.category == market::ALL || quote.category == category)
             .map(|quote| {
                 format!(
-                    "{:<label_width$}{:>price_width$}  {:<change_width$} {}{}",
+                    "{:<label_width$}{:>price_width$}  {:<change_width$} {:<name_width$}",
                     quote.label,
                     quote.price_text(),
                     quote.change_text(),
-                    quote.name,
-                    if quote.open { "" } else { " · closed" },
+                    name(quote),
                 )
             })
             .collect();
-        if rows.is_empty() {
+        if self.quotes.is_empty() {
             rows.push(match (self.show_quotes, self.quotes_failed) {
                 (false, _) => "Quotes are off".to_owned(),
                 (true, true) => "Can't reach Yahoo Finance".to_owned(),

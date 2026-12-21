@@ -12,71 +12,92 @@ use serde_json::Value;
 
 use crate::app::Event;
 
-/// The footer's labels, Yahoo's symbols and what they are, in the footer's order. Every 20 are a
-/// request (see [`fetch`]). Some, such as `CC=F`, `CT=F` and `TON11419-USD`, have no history, so
+/// The footer's labels, Yahoo's symbols, what they are and their category, one of [`CATEGORIES`], in
+/// the footer's order. Every 20 are a request (see [`fetch`]). Some, such as `CC=F`, `CT=F` and `TON11419-USD`, have no history, so
 /// they'd be missing from the longer timeframes: check before adding one.
-pub const SYMBOLS: [(&str, &str, &str); 60] = [
-    ("VIX", "^VIX", "CBOE volatility index"),
-    ("SP500", "^GSPC", "S&P 500"),
-    ("NASDAQ", "^IXIC", "Nasdaq Composite"),
-    ("DOW", "^DJI", "Dow Jones Industrial Average"),
-    ("RUT", "^RUT", "Russell 2000"),
-    ("TSX", "^GSPTSE", "S&P/TSX Composite"),
-    ("BOVESPA", "^BVSP", "Bovespa"),
-    ("DAX", "^GDAXI", "DAX"),
-    ("STOXX50", "^STOXX50E", "Euro Stoxx 50"),
-    ("FTSE", "^FTSE", "FTSE 100"),
-    ("CAC", "^FCHI", "CAC 40"),
-    ("IBEX", "^IBEX", "IBEX 35"),
-    ("NIKKEI", "^N225", "Nikkei 225"),
-    ("HSI", "^HSI", "Hang Seng"),
-    ("SSE", "000001.SS", "Shanghai Composite"),
-    ("KOSPI", "^KS11", "KOSPI"),
-    ("ASX", "^AXJO", "S&P/ASX 200"),
-    ("NIFTY", "^NSEI", "Nifty 50"),
-    ("US10Y", "^TNX", "US 10-year Treasury yield"),
-    ("DXY", "DX-Y.NYB", "US dollar index"),
-    ("GOLD", "GC=F", "Gold futures"),
-    ("SILVER", "SI=F", "Silver futures"),
-    ("PLATINUM", "PL=F", "Platinum futures"),
-    ("PALLADIUM", "PA=F", "Palladium futures"),
-    ("COPPER", "HG=F", "Copper futures"),
-    ("ALUMINUM", "ALI=F", "Aluminum futures"),
-    ("OIL", "CL=F", "WTI crude oil futures"),
-    ("BRENT", "BZ=F", "Brent crude oil futures"),
-    ("NATGAS", "NG=F", "Natural gas futures"),
-    ("WHEAT", "ZW=F", "Wheat futures"),
-    ("CORN", "ZC=F", "Corn futures"),
-    ("SOY", "ZS=F", "Soybean futures"),
-    ("COFFEE", "KC=F", "Coffee futures"),
-    ("SUGAR", "SB=F", "Sugar futures"),
-    ("BTC", "BTC-USD", "Bitcoin in US dollars"),
-    ("ETH", "ETH-USD", "Ether in US dollars"),
-    ("SOL", "SOL-USD", "Solana in US dollars"),
-    ("TRX", "TRX-USD", "TRON in US dollars"),
-    ("XRP", "XRP-USD", "XRP in US dollars"),
-    ("BNB", "BNB-USD", "BNB in US dollars"),
-    ("ADA", "ADA-USD", "Cardano in US dollars"),
-    ("DOGE", "DOGE-USD", "Dogecoin in US dollars"),
-    ("GBP", "GBPUSD=X", "GBP/USD"),
-    ("EUR", "EURUSD=X", "EUR/USD"),
-    ("AUD", "AUDUSD=X", "AUD/USD"),
-    ("NZD", "NZDUSD=X", "NZD/USD"),
-    ("JPY", "JPY=X", "USD/JPY"),
-    ("CHF", "CHF=X", "USD/CHF"),
-    ("CAD", "CAD=X", "USD/CAD"),
-    ("SEK", "SEK=X", "USD/SEK"),
-    ("NOK", "NOK=X", "USD/NOK"),
-    ("PLN", "PLN=X", "USD/PLN"),
-    ("CNY", "CNY=X", "USD/CNY"),
-    ("INR", "INR=X", "USD/INR"),
-    ("KRW", "KRW=X", "USD/KRW"),
-    ("SGD", "SGD=X", "USD/SGD"),
-    ("TRY", "TRY=X", "USD/TRY"),
-    ("ZAR", "ZAR=X", "USD/ZAR"),
-    ("MXN", "MXN=X", "USD/MXN"),
-    ("BRL", "BRL=X", "USD/BRL"),
+pub const SYMBOLS: [(&str, &str, &str, &str); 75] = [
+    ("VIX", "^VIX", "CBOE volatility index", "Options"),
+    ("SP500", "^GSPC", "S&P 500", "Stocks"),
+    ("NASDAQ", "^IXIC", "Nasdaq Composite", "Stocks"),
+    ("DOW", "^DJI", "Dow Jones Industrials", "Stocks"),
+    ("RUT", "^RUT", "Russell 2000", "Stocks"),
+    ("TSX", "^GSPTSE", "S&P/TSX Composite", "Stocks"),
+    ("BOVESPA", "^BVSP", "Bovespa", "Stocks"),
+    ("DAX", "^GDAXI", "DAX", "Stocks"),
+    ("STOXX50", "^STOXX50E", "Euro Stoxx 50", "Stocks"),
+    ("FTSE", "^FTSE", "FTSE 100", "Stocks"),
+    ("CAC", "^FCHI", "CAC 40", "Stocks"),
+    ("IBEX", "^IBEX", "IBEX 35", "Stocks"),
+    ("NIKKEI", "^N225", "Nikkei 225", "Stocks"),
+    ("HSI", "^HSI", "Hang Seng", "Stocks"),
+    ("SSE", "000001.SS", "Shanghai Composite", "Stocks"),
+    ("KOSPI", "^KS11", "KOSPI", "Stocks"),
+    ("ASX", "^AXJO", "S&P/ASX 200", "Stocks"),
+    ("NIFTY", "^NSEI", "Nifty 50", "Stocks"),
+    ("US3M", "^IRX", "US 3-month Treasury yield", "Bonds"),
+    ("US5Y", "^FVX", "US 5-year Treasury yield", "Bonds"),
+    ("US10Y", "^TNX", "US 10-year Treasury yield", "Bonds"),
+    ("US30Y", "^TYX", "US 30-year Treasury yield", "Bonds"),
+    ("TLT", "TLT", "Long Treasury bond ETF", "Bonds"),
+    ("LQD", "LQD", "Corporate bond ETF", "Bonds"),
+    ("HYG", "HYG", "High-yield bond ETF", "Bonds"),
+    ("EMB", "EMB", "Emerging market bond ETF", "Bonds"),
+    ("VIX3M", "^VIX3M", "VIX over three months", "Options"),
+    ("VXN", "^VXN", "Nasdaq 100 volatility", "Options"),
+    ("VVIX", "^VVIX", "Volatility of the VIX", "Options"),
+    ("SKEW", "^SKEW", "CBOE SKEW index", "Options"),
+    ("OVX", "^OVX", "Crude oil volatility", "Options"),
+    ("GVZ", "^GVZ", "Gold volatility", "Options"),
+    ("DXY", "DX-Y.NYB", "US dollar index", "FX"),
+    ("GOLD", "GC=F", "Gold futures", "Metals"),
+    ("SILVER", "SI=F", "Silver futures", "Metals"),
+    ("PLATINUM", "PL=F", "Platinum futures", "Metals"),
+    ("PALLADIUM", "PA=F", "Palladium futures", "Metals"),
+    ("COPPER", "HG=F", "Copper futures", "Metals"),
+    ("ALUMINUM", "ALI=F", "Aluminum futures", "Metals"),
+    ("OIL", "CL=F", "WTI crude oil futures", "Energy"),
+    ("BRENT", "BZ=F", "Brent crude oil futures", "Energy"),
+    ("NATGAS", "NG=F", "Natural gas futures", "Energy"),
+    ("GASOLINE", "RB=F", "Gasoline futures", "Energy"),
+    ("HEATOIL", "HO=F", "Heating oil futures", "Energy"),
+    ("WHEAT", "ZW=F", "Wheat futures", "Crops"),
+    ("CORN", "ZC=F", "Corn futures", "Crops"),
+    ("SOY", "ZS=F", "Soybean futures", "Crops"),
+    ("COFFEE", "KC=F", "Coffee futures", "Crops"),
+    ("SUGAR", "SB=F", "Sugar futures", "Crops"),
+    ("BTC", "BTC-USD", "Bitcoin in US dollars", "Crypto"),
+    ("ETH", "ETH-USD", "Ether in US dollars", "Crypto"),
+    ("SOL", "SOL-USD", "Solana in US dollars", "Crypto"),
+    ("TRX", "TRX-USD", "TRON in US dollars", "Crypto"),
+    ("XRP", "XRP-USD", "XRP in US dollars", "Crypto"),
+    ("BNB", "BNB-USD", "BNB in US dollars", "Crypto"),
+    ("ADA", "ADA-USD", "Cardano in US dollars", "Crypto"),
+    ("DOGE", "DOGE-USD", "Dogecoin in US dollars", "Crypto"),
+    ("GBP", "GBPUSD=X", "GBP/USD", "FX"),
+    ("EUR", "EURUSD=X", "EUR/USD", "FX"),
+    ("AUD", "AUDUSD=X", "AUD/USD", "FX"),
+    ("NZD", "NZDUSD=X", "NZD/USD", "FX"),
+    ("JPY", "JPY=X", "USD/JPY", "FX"),
+    ("CHF", "CHF=X", "USD/CHF", "FX"),
+    ("CAD", "CAD=X", "USD/CAD", "FX"),
+    ("SEK", "SEK=X", "USD/SEK", "FX"),
+    ("NOK", "NOK=X", "USD/NOK", "FX"),
+    ("PLN", "PLN=X", "USD/PLN", "FX"),
+    ("CNY", "CNY=X", "USD/CNY", "FX"),
+    ("INR", "INR=X", "USD/INR", "FX"),
+    ("KRW", "KRW=X", "USD/KRW", "FX"),
+    ("SGD", "SGD=X", "USD/SGD", "FX"),
+    ("TRY", "TRY=X", "USD/TRY", "FX"),
+    ("ZAR", "ZAR=X", "USD/ZAR", "FX"),
+    ("MXN", "MXN=X", "USD/MXN", "FX"),
+    ("BRL", "BRL=X", "USD/BRL", "FX"),
 ];
+/// The Markets popover's categories: all, then those of [`SYMBOLS`].
+pub const CATEGORIES: [&str; 9] = [
+    "All", "Stocks", "Bonds", "Options", "FX", "Crypto", "Energy", "Metals", "Crops",
+];
+/// All of them, an index into [`CATEGORIES`].
+pub const ALL: usize = 0;
 pub const EVERY: Duration = Duration::from_secs(60);
 
 const HOUR: u64 = 3600;
@@ -112,6 +133,7 @@ pub struct Quote {
     pub label: &'static str,
     pub symbol: &'static str,
     pub name: &'static str,
+    pub category: &'static str,
     /// The last price, as Yahoo shows it with `decimals`.
     pub price: f64,
     pub decimals: usize,
@@ -214,7 +236,7 @@ fn now() -> u64 {
 fn fetch(timeframe: usize) -> Option<Value> {
     let mut results = Vec::new();
     for batch in SYMBOLS.chunks(20) {
-        let symbols: Vec<_> = batch.iter().map(|(_, symbol, _)| *symbol).collect();
+        let symbols: Vec<_> = batch.iter().map(|(_, symbol, ..)| *symbol).collect();
         let url = format!(
             "https://query1.finance.yahoo.com/v7/finance/spark?{}&symbols={}",
             TIMEFRAMES[timeframe].2,
@@ -254,7 +276,7 @@ fn parse(json: &Value, now: u64, timeframe: usize) -> Vec<Quote> {
     let results = json["spark"]["result"].as_array().map_or(&[][..], |r| r);
     let back = TIMEFRAMES[timeframe].1;
     (SYMBOLS.iter())
-        .filter_map(|&(label, symbol, name)| {
+        .filter_map(|&(label, symbol, name, category)| {
             let result = results.iter().find(|result| result["symbol"] == symbol)?;
             let response = &result["response"][0];
             let meta = &response["meta"];
@@ -290,6 +312,7 @@ fn parse(json: &Value, now: u64, timeframe: usize) -> Vec<Quote> {
                 label,
                 symbol,
                 name,
+                category,
                 price,
                 decimals: meta["priceHint"].as_u64().unwrap_or(2).min(6) as usize,
                 change,
@@ -302,13 +325,14 @@ fn parse(json: &Value, now: u64, timeframe: usize) -> Vec<Quote> {
 
 #[cfg(test)]
 pub fn quote(label: &'static str, price: f64, change: f64) -> Quote {
-    let &(label, symbol, name) = (SYMBOLS.iter())
+    let &(label, symbol, name, category) = (SYMBOLS.iter())
         .find(|symbol| symbol.0 == label)
         .expect("a footer label");
     Quote {
         label,
         symbol,
         name,
+        category,
         price,
         decimals: 2,
         change,
