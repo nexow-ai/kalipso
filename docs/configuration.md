@@ -103,8 +103,8 @@ kalipso-cli makes two kinds of requests of its own, and both can be turned off:
 
 - **Updates:** a request to github.com every hour, to see the latest release's tag. Turn it off in
   the popover of the version button at the right end of the footer.
-- **Market quotes:** a request to Yahoo Finance every minute, for the footer's quotes. Turn them off
-  in the **Layout** or **Markets** popover.
+- **Market quotes:** four requests to Yahoo Finance every minute, for the footer's quotes: the same
+  symbols for everyone. Turn them off in the **Layout** or **Markets** popover.
 
 The agents, and the `claude -p` that writes commits and answers Ctrl+K, talk to their own providers
 as they do outside Kalipso. There is no telemetry and no account. Every request is listed on the
