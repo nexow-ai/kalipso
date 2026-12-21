@@ -1,5 +1,5 @@
 //! Market quotes for the footer: Yahoo Finance's last prices and their change over the picked
-//! timeframe, all in one request every minute.
+//! timeframe, every minute.
 
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
@@ -12,35 +12,70 @@ use serde_json::Value;
 
 use crate::app::Event;
 
-/// The footer's labels, Yahoo's symbols and what they are, in the footer's order.
-pub const SYMBOLS: [(&str, &str, &str); 27] = [
+/// The footer's labels, Yahoo's symbols and what they are, in the footer's order. Every 20 are a
+/// request (see [`fetch`]). Some, such as `CC=F`, `CT=F` and `TON11419-USD`, have no history, so
+/// they'd be missing from the longer timeframes: check before adding one.
+pub const SYMBOLS: [(&str, &str, &str); 60] = [
     ("VIX", "^VIX", "CBOE volatility index"),
     ("SP500", "^GSPC", "S&P 500"),
     ("NASDAQ", "^IXIC", "Nasdaq Composite"),
+    ("DOW", "^DJI", "Dow Jones Industrial Average"),
     ("RUT", "^RUT", "Russell 2000"),
+    ("TSX", "^GSPTSE", "S&P/TSX Composite"),
+    ("BOVESPA", "^BVSP", "Bovespa"),
     ("DAX", "^GDAXI", "DAX"),
     ("STOXX50", "^STOXX50E", "Euro Stoxx 50"),
     ("FTSE", "^FTSE", "FTSE 100"),
+    ("CAC", "^FCHI", "CAC 40"),
+    ("IBEX", "^IBEX", "IBEX 35"),
     ("NIKKEI", "^N225", "Nikkei 225"),
     ("HSI", "^HSI", "Hang Seng"),
+    ("SSE", "000001.SS", "Shanghai Composite"),
+    ("KOSPI", "^KS11", "KOSPI"),
+    ("ASX", "^AXJO", "S&P/ASX 200"),
     ("NIFTY", "^NSEI", "Nifty 50"),
     ("US10Y", "^TNX", "US 10-year Treasury yield"),
     ("DXY", "DX-Y.NYB", "US dollar index"),
     ("GOLD", "GC=F", "Gold futures"),
     ("SILVER", "SI=F", "Silver futures"),
+    ("PLATINUM", "PL=F", "Platinum futures"),
+    ("PALLADIUM", "PA=F", "Palladium futures"),
     ("COPPER", "HG=F", "Copper futures"),
+    ("ALUMINUM", "ALI=F", "Aluminum futures"),
     ("OIL", "CL=F", "WTI crude oil futures"),
     ("BRENT", "BZ=F", "Brent crude oil futures"),
     ("NATGAS", "NG=F", "Natural gas futures"),
+    ("WHEAT", "ZW=F", "Wheat futures"),
+    ("CORN", "ZC=F", "Corn futures"),
+    ("SOY", "ZS=F", "Soybean futures"),
+    ("COFFEE", "KC=F", "Coffee futures"),
+    ("SUGAR", "SB=F", "Sugar futures"),
     ("BTC", "BTC-USD", "Bitcoin in US dollars"),
     ("ETH", "ETH-USD", "Ether in US dollars"),
     ("SOL", "SOL-USD", "Solana in US dollars"),
+    ("TRX", "TRX-USD", "TRON in US dollars"),
+    ("XRP", "XRP-USD", "XRP in US dollars"),
+    ("BNB", "BNB-USD", "BNB in US dollars"),
+    ("ADA", "ADA-USD", "Cardano in US dollars"),
+    ("DOGE", "DOGE-USD", "Dogecoin in US dollars"),
     ("GBP", "GBPUSD=X", "GBP/USD"),
     ("EUR", "EURUSD=X", "EUR/USD"),
     ("AUD", "AUDUSD=X", "AUD/USD"),
+    ("NZD", "NZDUSD=X", "NZD/USD"),
     ("JPY", "JPY=X", "USD/JPY"),
     ("CHF", "CHF=X", "USD/CHF"),
+    ("CAD", "CAD=X", "USD/CAD"),
+    ("SEK", "SEK=X", "USD/SEK"),
+    ("NOK", "NOK=X", "USD/NOK"),
+    ("PLN", "PLN=X", "USD/PLN"),
     ("CNY", "CNY=X", "USD/CNY"),
+    ("INR", "INR=X", "USD/INR"),
+    ("KRW", "KRW=X", "USD/KRW"),
+    ("SGD", "SGD=X", "USD/SGD"),
+    ("TRY", "TRY=X", "USD/TRY"),
+    ("ZAR", "ZAR=X", "USD/ZAR"),
+    ("MXN", "MXN=X", "USD/MXN"),
+    ("BRL", "BRL=X", "USD/BRL"),
 ];
 pub const EVERY: Duration = Duration::from_secs(60);
 
