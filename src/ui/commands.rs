@@ -160,6 +160,18 @@ pub const COMMANDS: &[Command] = &[
         &[(KeyCode::Left, ALT)],
     ),
     keys(
+        "Next pane (Kalipso window: tap Alt, then →)",
+        "Ctrl+Alt+→",
+        Here,
+        &[(KeyCode::Right, CTRL.union(ALT))],
+    ),
+    keys(
+        "Previous pane (Kalipso window: tap Alt, then ←)",
+        "Ctrl+Alt+←",
+        Here,
+        &[(KeyCode::Left, CTRL.union(ALT))],
+    ),
+    keys(
         "Go to a tab of the focused pane, by number",
         "Alt+1…9",
         Here,
