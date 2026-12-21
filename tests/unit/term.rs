@@ -362,6 +362,50 @@ fn a_url_is_found_under_the_mouse_even_when_it_wraps() {
 }
 
 #[test]
+fn a_hyperlink_is_found_under_the_mouse_by_the_text_that_stands_for_it() {
+    let (input, _sent) = mpsc::channel();
+    let mut term = fake_term(input);
+    // As Claude Code writes the branch's open pull request in its footer.
+    let badge = |number: u16| {
+        format!(
+            "PR\x1b[39m \x1b]8;id=lh5wy3;https://github.com/o/r/pull/{number}\x07\
+             \x1b[38;2;255;193;7m\x1b[4m#{number}\x1b]8;;\x07\x1b[24m\x1b[39m · agents"
+        )
+    };
+    let url = |number: u16| Some(format!("https://github.com/o/r/pull/{number}"));
+    term.parser
+        .process(format!("#345 is open\r\n{}", badge(345)).as_bytes());
+    assert_eq!(term.url_at(3, 1), url(345), "its first character");
+    assert_eq!(term.url_at(6, 1), url(345), "its last");
+    assert_eq!(term.url_at(2, 1), None, "before it");
+    assert_eq!(term.url_at(7, 1), None, "after it");
+    assert_eq!(term.url_at(1, 0), None, "the same text, not a link");
+
+    // The footer is written again elsewhere, for another pull request.
+    term.parser
+        .process(format!("\x1b[H\x1b[2J\r\n\r\n  {}", badge(346)).as_bytes());
+    assert_eq!(term.url_at(6, 2), url(346));
+    assert_eq!(term.url_at(4, 1), None, "where the first was");
+
+    // Scrolled off the top, and one written while the user looks back at it.
+    term.parser.process("\r\n".repeat(24).as_bytes());
+    term.parser.screen_mut().set_scrollback(3);
+    term.parser
+        .process(b"\x1b]8;;http://x.io/a;b?c\x1b\\here\x1b]8;;\x1b\\");
+    assert_eq!(term.parser.screen().scrollback(), 3, "the view stays put");
+    let rows =
+        |term: &Term| -> Vec<u16> { (0..24).filter(|&r| term.url_at(6, r).is_some()).collect() };
+    assert_eq!(rows(&term), [2], "{}", term.contents());
+    term.parser.screen_mut().set_scrollback(0);
+    assert_eq!(term.url_at(0, 23).as_deref(), Some("http://x.io/a;b?c"));
+
+    // Not to a file, or to another app.
+    term.parser
+        .process(b"\r\n\x1b]8;;file:///etc/passwd\x07passwd\x1b]8;;\x07");
+    assert_eq!(term.url_at(0, 23), None);
+}
+
+#[test]
 fn the_wheel_reaches_programs_that_read_the_mouse() {
     let (input, sent) = mpsc::channel();
     let mut term = fake_term(input);

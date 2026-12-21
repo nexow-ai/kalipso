@@ -15,6 +15,7 @@ These work in every pane, including inside the Terminal pane's agents and shells
 | Key | Action |
 |---|---|
 | Alt+← / Alt+→ | Previous / next tab, on into the next pane: Files, Changes, History, the editor's files, the Terminal pane's tabs, and round |
+| Ctrl+Alt+← / Ctrl+Alt+→ | Previous / next pane, on the tab it shows, and round. In the Kalipso window on Linux, tap Alt instead: press it and let go, then ← or →. GNOME keeps Ctrl+Alt+←/→ for its workspaces |
 | Alt+1…9 | The focused pane's first to ninth tab. In the Kalipso window only Alt+1…4, as Alt+5 to Alt+0 switch its themes |
 | Alt+PgUp / Alt+PgDn | Previous / next tab in the focused pane |
 | Alt+T / Alt+W | New / close a tab in the editor or the Terminal pane, whichever has the focus |
@@ -211,6 +212,7 @@ splits and full screen in the **Layout** popover.
 | Ctrl+Shift+D | Duplicate the project tab: the same project again, starting afresh, or a shell in the same folder |
 | Ctrl+Shift+W | Close the project tab. Its kalipso-cli asks first, as Ctrl+Q does, about unsaved files and open Terminal tabs |
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous project tab (also Ctrl+PgDn / Ctrl+PgUp) |
+| Alt, then → / ← | Next / previous pane, on into the splits beside Kalipso: tap the left Alt (press it and let go), then the arrow. Held down, Alt+←/→ walk through the tabs. Linux |
 | AltGr, then → / ← | Next / previous project tab: tap AltGr (press it and let go), then the arrow. Linux, with a layout that has AltGr |
 | AltGr, then 1 … 9 | Project tab 1 to 9: tap AltGr, then the number. Held down, AltGr and a number still type their character, such as `@` |
 | Ctrl+Shift+1 … 9 | Project tab 1 to 8, and Ctrl+Shift+9 the last, on a US keyboard |

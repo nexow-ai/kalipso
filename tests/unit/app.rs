@@ -102,6 +102,27 @@ fn alt_arrows_walk_tabs_across_panes() {
     assert_eq!(walk([3, 0, 0], Claude, 0, 1), (Files, 0));
 }
 
+#[test]
+fn ctrl_alt_arrows_jump_between_panes_and_leave_their_tabs() {
+    let (mut app, dir) = app_in("jump");
+    for name in ["a", "b"] {
+        std::fs::write(dir.join(name), "").unwrap();
+        app.open_file(&dir.join(name));
+    }
+    app.editor.active = 0;
+    app.set_focus(Focus::Files);
+    app.set_left(HISTORY);
+    let mut jump = |code| {
+        press(&mut app, code, KeyModifiers::CONTROL | KeyModifiers::ALT);
+        (app.focus, app.left, app.editor.active)
+    };
+    assert_eq!(jump(KeyCode::Right), (Focus::Editor, HISTORY, 0));
+    assert_eq!(jump(KeyCode::Right), (Focus::Claude, HISTORY, 0));
+    assert_eq!(jump(KeyCode::Right), (Focus::Files, HISTORY, 0), "round");
+    assert_eq!(jump(KeyCode::Left), (Focus::Claude, HISTORY, 0));
+    assert_eq!(jump(KeyCode::Left), (Focus::Editor, HISTORY, 0));
+}
+
 fn test_app() -> App {
     let (tx, _rx) = mpsc::sync_channel(8);
     App::new(PathBuf::from("."), tx)
@@ -3294,9 +3315,9 @@ fn run_a_task_types_it_into_a_new_terminal_tab() {
 #[test]
 fn the_kalipso_window_hears_where_alt_arrows_leave_and_what_to_open() {
     assert_eq!(edge([3, 2, 1], Focus::Files, 0), "first");
-    assert_eq!(edge([3, 2, 1], Focus::Files, 2), "");
+    assert_eq!(edge([3, 2, 1], Focus::Files, 2), "first pane");
     assert_eq!(edge([3, 2, 1], Focus::Editor, 1), "");
-    assert_eq!(edge([3, 2, 2], Focus::Claude, 0), "");
+    assert_eq!(edge([3, 2, 2], Focus::Claude, 0), "last pane");
     assert_eq!(edge([3, 2, 2], Focus::Claude, 1), "last");
     assert_eq!(
         edge([3, 0, 0], Focus::Claude, 0),
