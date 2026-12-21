@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.43.0](https://github.com/nexow-ai/kalipso/compare/v0.42.0...v0.43.0) (2026-12-21)
+
+### Features
+
+* **assets:** add dark and light 4k wallpapers ([f9c2fbd](https://github.com/nexow-ai/kalipso/commit/f9c2fbdc196b59507aa6ab5ef6234c1954e9b8c5))
+* **keys:** tap Alt, then ← or →, to jump between panes ([1f07adc](https://github.com/nexow-ai/kalipso/commit/1f07adcbe81ce97a187787a6e47328f896933871))
+
+### Bug Fixes
+
+* **terminal:** open hyperlinks whose text isn't their URL ([5aad17d](https://github.com/nexow-ai/kalipso/commit/5aad17d24b1c69e702f55125dbf2553f034a5760))
+
 ## [0.42.0](https://github.com/nexow-ai/kalipso/compare/v0.41.0...v0.42.0) (2026-12-15)
 
 ### Features
