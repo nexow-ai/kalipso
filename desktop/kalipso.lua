@@ -27,7 +27,8 @@ config.enable_kitty_keyboard = true
 --                    Also what its tab row and their menu ask of a tab, by a pane in it, or
 --                    else of the tab in front: `activate`, `move <pane> <place>`, `reopen`,
 --                    `duplicate`, `rename` and `close`.
---   KALIPSO_EDGE     `first` or `last` when Alt+← or Alt+→ would walk out of its tabs.
+--   KALIPSO_EDGE     `first` or `last` when Alt+← or Alt+→ would walk out of its tabs, and `first
+--                    pane` or `last pane` when only a jump, Alt tapped before them, would leave.
 --   KALIPSO_SPLIT    `above` or `below`, the half of its split Terminal pane that has the focus,
 --                    where Alt+↓ or Alt+↑ goes to the other half rather than out of Kalipso.
 --   KALIPSO_ROOT     its project's folder, and KALIPSO_UNSAVED `1` while it has unsaved files,
@@ -429,24 +430,27 @@ end)
 
 -- Alt+arrows walk kalipso-cli's tabs and on into the panes beside it, as if theirs were more
 -- tabs: across with ← and →, and up and down with ↑ and ↓, which kalipso-cli only takes between
--- the halves of its split Terminal pane.
+-- the halves of its split Terminal pane. A `jump` across goes from pane to pane instead, whatever
+-- their tabs, and leaves each on the tab it shows.
 local function is_kalipso(pane)
   return pane:get_user_vars().KALIPSO == '1' and pane:is_alt_screen_active()
 end
-local function walk(side)
+local function walk(side, jump)
   return wezterm.action_callback(function(window, pane)
     local tab = pane:tab()
     local beside = tab and tab:get_pane_direction(side)
     if is_kalipso(pane) then
       local edge = side == 'Left' and 'first' or 'last'
-      if not (beside and pane:get_user_vars().KALIPSO_EDGE == edge) then
-        -- Its next tab, or round to its first.
-        return window:perform_action(act.SendKey { key = side .. 'Arrow', mods = 'ALT' }, pane)
+      local at = pane:get_user_vars().KALIPSO_EDGE
+      if not (beside and (at == edge or jump and at == edge .. ' pane')) then
+        -- Its next tab or pane, or round to its first.
+        local mods = jump and 'CTRL|ALT' or 'ALT'
+        return window:perform_action(act.SendKey { key = side .. 'Arrow', mods = mods }, pane)
       end
     end
     if beside then
       beside:activate()
-      if is_kalipso(beside) then
+      if is_kalipso(beside) and not jump then
         -- In at the end nearest: its first tab from the left, its last from the right.
         local key = side == 'Right' and 'Home' or 'End'
         window:perform_action(act.SendKey { key = key, mods = 'ALT' }, beside)
@@ -611,17 +615,25 @@ if wezterm.target_triple:find 'linux' then
   -- like, which still type.
   -- ponytail: WezTerm never reports AltGr's release, so AltGr tapped alone and then ← within the
   -- timeout switches too.
-  table.insert(config.keys, {
-    key = 'phys:RightAlt',
-    action = act.ActivateKeyTable {
-      name = 'altgr',
-      one_shot = true,
-      until_unknown = true,
-      replace_current = true, -- AltGr pressed twice readies one switch, not two.
-      timeout_milliseconds = 1500,
-    },
-  })
+  -- Alt tapped, then ← or →, jumps to the pane on that side. Held, its ← comes with Alt, which the
+  -- table hasn't got, and goes on to the Alt+← above.
+  for key, name in pairs { ['phys:RightAlt'] = 'altgr', ['phys:LeftAlt'] = 'alt' } do
+    table.insert(config.keys, {
+      key = key,
+      action = act.ActivateKeyTable {
+        name = name,
+        one_shot = true,
+        until_unknown = true,
+        replace_current = true, -- Tapped twice, it readies one switch, not two.
+        timeout_milliseconds = 1500,
+      },
+    })
+  end
   config.key_tables = config.key_tables or {}
+  config.key_tables.alt = {
+    { key = 'LeftArrow', action = walk('Left', true) },
+    { key = 'RightArrow', action = walk('Right', true) },
+  }
   config.key_tables.altgr = {
     { key = 'LeftArrow', action = act.ActivateTabRelative(-1) },
     { key = 'RightArrow', action = act.ActivateTabRelative(1) },

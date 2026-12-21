@@ -252,12 +252,15 @@ fn typed_folder(text: &str, base: &Path) -> PathBuf {
 }
 
 /// Whether tab `at` of pane `from` is the first stop of [`walk`], or the last: where Alt+← or
-/// Alt+→ may leave Kalipso for a pane of the window beside it.
+/// Alt+→ may leave Kalipso for a pane of the window beside it. In that pane's other tabs, `first
+/// pane` or `last pane`: only a jump from pane to pane leaves from there.
 pub fn edge(tabs: [usize; 3], from: Focus, at: usize) -> &'static str {
     match from {
         Focus::Files if at == 0 => "first",
+        Focus::Files => "first pane",
+        Focus::Editor => "",
         Focus::Claude if at + 1 >= tabs[2] => "last",
-        _ => "",
+        Focus::Claude => "last pane",
     }
 }
 
@@ -3508,6 +3511,14 @@ impl App {
             }
             return true;
         }
+        if key.modifiers == KeyModifiers::ALT | KeyModifiers::CONTROL {
+            match key.code {
+                KeyCode::Left => self.jump_pane(-1),
+                KeyCode::Right => self.jump_pane(1),
+                _ => return false,
+            }
+            return true;
+        }
         if key.modifiers != KeyModifiers::ALT {
             return false;
         }
@@ -3712,6 +3723,14 @@ impl App {
         let (pane, tab) = walk(tabs, self.focus, at, delta);
         self.set_focus(pane);
         self.show_tab(tab);
+    }
+
+    /// Ctrl+Alt+←/→, which the Kalipso window presses for Alt tapped, then ← or →: the previous or
+    /// next pane, and round, on the tab it shows.
+    fn jump_pane(&mut self, delta: isize) {
+        let count = Focus::ALL.len() as isize;
+        let pane = (self.focus as isize + delta).rem_euclid(count) as usize;
+        self.set_focus(Focus::ALL[pane]);
     }
 
     /// Each pane's count of tabs, and which the focused pane shows: where Alt+←/→ walks from.
