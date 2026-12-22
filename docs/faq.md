@@ -88,6 +88,13 @@ nothing unsaved, checks the download's SHA-256, then reopens in the same folder 
 conversation intact. The version button at the right end of the footer turns the check off. See
 [Updates](installation.md#updates).
 
+## What happens to my agents if Kalipso crashes?
+
+They come back, and they can get back to work. Kalipso saves which agents are working as they
+go, so a crash, a reboot or an update loses nothing. When it reopens, every project gets its tabs
+and conversations back, and Kalipso asks once whether to tell the agents that were interrupted to
+continue. See [When Kalipso closes mid-task](agents.md#when-kalipso-closes-mid-task).
+
 ## Where are my settings?
 
 kalipso-cli keeps them in `~/.config/kalipso` (or `$XDG_CONFIG_HOME/kalipso`), with each project's

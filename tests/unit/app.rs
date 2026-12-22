@@ -3858,6 +3858,130 @@ fn files_dropped_on_the_window_go_to_the_focused_pane() {
     );
 }
 
+#[test]
+fn agents_working_when_kalipso_closed_are_asked_about_once_it_reopens() {
+    use std::time::Duration;
+    let (mut app, dir) = app_in("carry-on");
+    let config = app.servers.config_path.clone();
+    let path = session::file(&config, &app.root);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    // Codex picks up its last session in the folder, but only in its first tab; a Claude tab
+    // without its conversation starts a new one; a terminal's work isn't an agent's.
+    let tabs = json!([
+        {"kind": "codex", "session": null, "working": true},
+        {"kind": "codex", "session": null, "working": true},
+        {"kind": "claude", "session": null, "working": true},
+        {"kind": "terminal", "session": null, "working": true},
+    ]);
+    let saved = json!({"root": app.root.to_string_lossy(), "tabs": tabs});
+    fs::write(&path, saved.to_string()).unwrap();
+    let read = || serde_json::from_slice::<Value>(&fs::read(&path).unwrap()).unwrap();
+    let name = app.project_name();
+    let title = |app: &App| match &app.modal {
+        Some(Modal::Confirm {
+            title,
+            then: Then::CarryOn,
+        }) => title.clone(),
+        _ => String::new(),
+    };
+
+    app.restore_session();
+    app.handle(Event::Tick);
+    assert_eq!(
+        title(&app),
+        format!("1 agent was interrupted in {name}. Tell it to continue?"),
+        "only the agent that picks up where it was"
+    );
+    assert_eq!(read()["tabs"][0]["working"], true, "kept, to ask again");
+    press(&mut app, KeyCode::Char('n'), KeyModifiers::NONE);
+    assert!(app.modal.is_none());
+    app.handle(Event::Tick);
+    assert!(app.modal.is_none(), "asked once");
+    assert_eq!(read()["tabs"][0].get("working"), None, "a no forgets it");
+
+    // In the Kalipso window, the other projects count too, and one answer in any tab does.
+    fs::write(&path, saved.to_string()).unwrap();
+    let site = dir.join("site");
+    let site_file = session::file(&config, &site);
+    let site_tabs =
+        json!([{"kind": "codex", "working": true}, {"kind": "claude", "working": true}]);
+    let site_saved = json!({"root": site.to_string_lossy(), "tabs": site_tabs});
+    fs::write(site_file, site_saved.to_string()).unwrap();
+    let record =
+        json!([{"active": 0, "tabs": [{"pane": 7, "root": app.root}, {"pane": 8, "root": site}]}]);
+    fs::write(session::window_file(&config), record.to_string()).unwrap();
+    session::answer_carry_on(&config, false); // From an earlier time, which doesn't count.
+    let answered = fs::File::options()
+        .append(true)
+        .open(dir.with_file_name("continue-answered"));
+    let old = SystemTime::now() - Duration::from_secs(3600);
+    answered.map(|file| file.set_modified(old)).ok();
+    let (tx, _rx) = mpsc::sync_channel(8);
+    let mut again = App::new(dir.clone(), tx.clone());
+    again.servers = Servers::with_config(dir.clone(), tx, config.clone());
+    again.in_window = true;
+    again.window_pane = Some(7);
+    again.restore_session();
+    again.ask_to_carry_on();
+    assert_eq!(
+        title(&again),
+        format!("3 agents were interrupted in {name} and site. Tell them to continue?")
+    );
+    // A tab the reopening window records late, as with many, joins the question.
+    let api = dir.join("api");
+    let api_saved =
+        json!({"root": api.to_string_lossy(), "tabs": [{"kind": "codex", "working": true}]});
+    fs::write(session::file(&config, &api), api_saved.to_string()).unwrap();
+    let tabs = [(7, &app.root), (8, &site), (9, &api)]
+        .map(|(pane, root)| json!({"pane": pane, "root": root}));
+    fs::write(
+        session::window_file(&config),
+        json!([{"active": 0, "tabs": tabs}]).to_string(),
+    )
+    .unwrap();
+    again.ask_to_carry_on();
+    assert_eq!(
+        title(&again),
+        format!("4 agents were interrupted in {name}, site and api. Tell them to continue?")
+    );
+    again.carry_since = Some(SystemTime::now() - Duration::from_secs(1)); // The file's time is coarse.
+    session::answer_carry_on(&config, true); // In site's tab.
+    again.ask_to_carry_on();
+    assert!(again.modal.is_none(), "put away");
+    assert_eq!(again.claude.interrupted(), 0);
+    assert!(again.claude.saved().0[0].3, "to be told once it's ready");
+}
+
+#[test]
+fn the_carry_on_question_names_the_projects_that_fit_on_one_line() {
+    let projects = |names: &[&str]| -> Vec<(String, usize)> {
+        names.iter().map(|name| (name.to_string(), 2)).collect()
+    };
+    assert_eq!(
+        carry_on_question(&[("api".to_owned(), 1)]),
+        "1 agent was interrupted in api. Tell it to continue?"
+    );
+    let window = [
+        "kalipso",
+        "quantika",
+        "nexow-studio",
+        "metagora",
+        "onelove",
+        "claude-jobs",
+    ];
+    let question = carry_on_question(&projects(&window));
+    assert_eq!(
+        question,
+        "12 agents were interrupted in kalipso, quantika and 4 more. Tell them to continue?"
+    );
+    assert!(question.chars().count() <= CARRY_ON_WIDTH, "{question}");
+    let long = projects(&["a-project-with-a-very-long-name-that-takes-the-whole-line-by-itself"]);
+    assert_eq!(
+        carry_on_question(&long),
+        "2 agents were interrupted in 1 project. Tell them to continue?"
+    );
+}
+
 // ---------------------------------------------------------------------------------------------
 // More of the app: layout and its helpers, every prompt and popover, the footer at exact widths,
 // and what workers send back. Kept together at the end of the file.
