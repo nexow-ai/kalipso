@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.45.1](https://github.com/nexow-ai/kalipso/compare/v0.45.0...v0.45.1) (2026-12-22)
+
+### Bug Fixes
+
+* **editor:** keep a renamed open file's path without a trailing slash ([2fde2a9](https://github.com/nexow-ai/kalipso/commit/2fde2a9c7331c8e1e04245c8ac6801c85d5a182d))
+* **git:** show files added with git add -N as new ([ad24bb6](https://github.com/nexow-ai/kalipso/commit/ad24bb65f6ac9e7baa65118524507fe0e33baf48))
+* **term:** keep tab titles that contain a semicolon ([3f0d358](https://github.com/nexow-ai/kalipso/commit/3f0d358aa1278363d01e29fe8b26f552d068efcb))
+
 ## [0.45.0](https://github.com/nexow-ai/kalipso/compare/v0.44.0...v0.45.0) (2026-12-22)
 
 ### Features
