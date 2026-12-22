@@ -97,6 +97,52 @@ fn window_tabs_are_those_of_the_window_with_this_pane_each_with_its_title() {
 }
 
 #[test]
+fn interrupted_names_the_window_s_other_projects_whose_agents_were_working() {
+    let dir = crate::test_support::dir("session-interrupted");
+    let config = dir.join("config.json");
+    let [here, site, api, docs] = ["here", "site", "api", "docs"].map(|name| dir.join(name));
+    let session = |root: &Path, tabs: Value| {
+        let path = file(&config, root);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let saved = json!({"root": root.to_string_lossy(), "tabs": tabs});
+        fs::write(path, saved.to_string()).unwrap();
+    };
+    let working = json!({"kind": "claude", "session": null, "working": true});
+    let idle = json!({"kind": "codex", "session": null});
+    session(&here, json!([working]));
+    session(&site, json!([working, idle, working]));
+    session(&api, json!([working]));
+    session(&docs, json!([idle]));
+    assert_eq!(interrupted(&config, 1, &here), None, "no record yet");
+
+    // This tab, a project twice, one whose kalipso-cli hasn't said yet, an idle one, a shell.
+    let record = json!([{"active": 0, "tabs": [
+        {"pane": 1, "root": here},
+        {"pane": 2, "root": site},
+        {"pane": 3, "root": site},
+        {"pane": 4, "cwd": api},
+        {"pane": 5, "root": docs},
+        {"pane": 6, "cwd": "/"},
+    ]}]);
+    fs::write(window_file(&config), record.to_string()).unwrap();
+    assert_eq!(
+        interrupted(&config, 1, &here),
+        Some(vec![("site".to_owned(), 2), ("api".to_owned(), 1)])
+    );
+    assert_eq!(
+        interrupted(&config, 9, &here),
+        None,
+        "the record from before"
+    );
+
+    assert_eq!(carry_on_answer(&config), None);
+    answer_carry_on(&config, true);
+    assert!(carry_on_answer(&config).unwrap().0);
+    answer_carry_on(&config, false);
+    assert!(!carry_on_answer(&config).unwrap().0);
+}
+
+#[test]
 fn a_session_is_saved_beside_the_settings_file_under_a_folder_safe_name() {
     let config = Path::new("/home/me/.config/kalipso/config.json");
     assert_eq!(
@@ -324,7 +370,7 @@ fn another_folders_session_or_its_broken_parts_reopen_nothing() {
     );
     assert_eq!(
         terms.saved(),
-        (vec![(Kind::Shell, None, None)], 0),
+        (vec![(Kind::Shell, None, None, false)], 0),
         "only a kind it knows, and a name only if it is text"
     );
 }

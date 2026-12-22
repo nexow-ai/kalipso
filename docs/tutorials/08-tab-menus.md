@@ -67,4 +67,4 @@ the tabs opens a new one.
 In all three rows, drag a tab onto another and let go: it takes that tab's place, and the numbers
 on the tabs follow. On the project tabs, a click without moving goes to the tab, as before.
 
-That's the tour. **F1** lists every command, with its keys, whenever you forget one.
+Next: [Agents that carry on](09-carry-on.md), to get every agent back to work after a crash, a reboot or an update.

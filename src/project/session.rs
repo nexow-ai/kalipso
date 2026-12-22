@@ -62,6 +62,13 @@ fn tabs_of(window: &Value) -> &[Value] {
     window["tabs"].as_array().map_or(&[][..], Vec::as_slice)
 }
 
+/// The tabs of the window in `windows` that holds the tab whose pane is `pane`.
+fn window_of(windows: &[Value], pane: u64) -> Option<&[Value]> {
+    (windows.iter())
+        .map(tabs_of)
+        .find(|tabs| tabs.iter().any(|tab| tab["pane"].as_u64() == Some(pane)))
+}
+
 /// The Kalipso window's tabs but the one whose pane is `pane`, as it saved them: each one's
 /// project, `None` for a shell, and whether it has unsaved files. Empty without a record.
 pub fn other_tabs(config: &Path, pane: u64) -> Vec<(Option<PathBuf>, bool)> {
@@ -89,10 +96,7 @@ pub struct WindowTab {
 /// record. Empty without one.
 pub fn window_tabs(config: &Path, pane: u64) -> Vec<WindowTab> {
     let windows = windows(config);
-    let Some(tabs) = (windows.iter())
-        .map(tabs_of)
-        .find(|tabs| tabs.iter().any(|tab| tab["pane"].as_u64() == Some(pane)))
-    else {
+    let Some(tabs) = window_of(&windows, pane) else {
         return Vec::new();
     };
     (tabs.iter())
@@ -119,6 +123,49 @@ pub fn window_tabs(config: &Path, pane: u64) -> Vec<WindowTab> {
         .collect()
 }
 
+/// The projects open in the Kalipso window that holds the tab whose pane is `pane`, but `root`,
+/// whose agents were working when it closed, as their sessions saved them: each one's name and
+/// how many. A tab whose kalipso-cli hasn't said its project yet goes by its folder. `None` while
+/// the record is the one from before the window reopened, without this tab.
+pub fn interrupted(config: &Path, pane: u64, root: &Path) -> Option<Vec<(String, usize)>> {
+    let windows = windows(config);
+    let mut roots: Vec<PathBuf> = Vec::new();
+    for tab in window_of(&windows, pane)? {
+        let dir = (tab["root"].as_str().or(tab["cwd"].as_str())).map(PathBuf::from);
+        if let Some(dir) = dir.filter(|dir| dir != root && !roots.contains(dir)) {
+            roots.push(dir);
+        }
+    }
+    let working = |dir: &Path| {
+        let saved: Value = serde_json::from_slice(&fs::read(file(config, dir)).ok()?).ok()?;
+        let tabs = saved["tabs"].as_array()?.iter();
+        let count = tabs.filter(|tab| tab["working"] == true).count();
+        let name = dir.file_name()?.to_string_lossy().into_owned();
+        (saved["root"].as_str() == Some(&dir.to_string_lossy()) && count > 0)
+            .then_some((name, count))
+    };
+    Some(roots.iter().filter_map(|dir| working(dir)).collect())
+}
+
+/// Where the Kalipso window's tabs note the user's answer to whether the agents that were
+/// working when it closed continue, next to Kalipso's settings file, `config`: one answer, in
+/// any tab, counts for them all.
+fn carry_on_file(config: &Path) -> PathBuf {
+    config.with_file_name("continue-answered")
+}
+
+/// Notes the user's answer for the window's other tabs.
+pub fn answer_carry_on(config: &Path, yes: bool) {
+    let _ = fs::write(carry_on_file(config), if yes { "y" } else { "n" });
+}
+
+/// The user's last answer in the Kalipso window, and when by the file's time.
+pub fn carry_on_answer(config: &Path) -> Option<(bool, SystemTime)> {
+    let file = carry_on_file(config);
+    let at = fs::metadata(&file).and_then(|meta| meta.modified()).ok()?;
+    Some((fs::read_to_string(&file).ok()? == "y", at))
+}
+
 /// What's open now in `root`.
 pub fn save(root: &Path, editor: &Editor, terms: &Terminals) -> Value {
     let (files, file) = editor.saved();
@@ -129,10 +176,13 @@ pub fn save(root: &Path, editor: &Editor, terms: &Terminals) -> Value {
         )
         .collect();
     let tabs: Vec<Value> = (tabs.iter())
-        .map(|(kind, session, name)| {
+        .map(|(kind, session, name, working)| {
             let mut tab = json!({"kind": kind.name(), "session": session});
             if let Some(name) = name {
                 tab["name"] = json!(name);
+            }
+            if *working {
+                tab["working"] = json!(true);
             }
             tab
         })
@@ -164,7 +214,7 @@ pub fn restore(
         .filter_map(|tab| {
             let kind = Kind::all().find(|kind| tab["kind"] == kind.name())?;
             let text = |key: &str| tab[key].as_str().map(str::to_owned);
-            Some((kind, text("session"), text("name")))
+            Some((kind, text("session"), text("name"), tab["working"] == true))
         })
         .collect();
     terms.restore(tabs, index("tab"))

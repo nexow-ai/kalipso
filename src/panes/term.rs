@@ -34,6 +34,10 @@ const ECHO: Duration = Duration::from_secs(1);
 /// Output that goes on at least this long is taken for work, and that stops this long for done.
 const MIN_BURST: Duration = Duration::from_secs(2);
 const QUIET: Duration = Duration::from_secs(3);
+/// What an agent that was working when Kalipso closed is told, once the user says to go on.
+pub const CARRY_ON: &str = "continue";
+/// How long after that text its Enter goes, so the agent takes the two for typing, not a paste.
+const ENTER_AFTER: Duration = Duration::from_millis(300);
 
 /// What the program in a tab is doing, least pressing first: a tab shows the most pressing of
 /// its records. Coding agents say it with the Program Status Protocol (OSC 7501), whose states
@@ -46,6 +50,18 @@ pub enum Status {
     Working,
     Error,
     Blocked,
+}
+
+/// An agent that was working when Kalipso closed, as its session saved it, on its way to being
+/// told to go on.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Interrupted {
+    /// Until the user says whether to continue: saved as working till then, to ask again.
+    Asking,
+    /// Yes, once it's ready for the text.
+    Told,
+    /// The text was typed then, and Enter follows.
+    Typed(Instant),
 }
 
 /// What a tab in the Claude pane runs.
@@ -248,6 +264,7 @@ pub struct Term {
     last_output: Instant,
     burst: Option<Instant>,
     guess: Status,
+    interrupted: Option<Interrupted>,
 }
 
 impl Drop for Term {
@@ -343,6 +360,33 @@ impl Term {
             }
         }
         self.last_output = now;
+    }
+
+    /// Whether it was working, or is to be asked to continue what it was doing.
+    fn working(&self) -> bool {
+        self.interrupted.is_some() || self.status() == Status::Working
+    }
+
+    /// Tells an interrupted agent to continue, in two steps: `CARRY_ON` once it's ready, as its
+    /// output has stopped for `QUIET` and it isn't asking anything, then Enter.
+    /// ponytail: quiet output stands for "ready"; an agent that animates while idle never is.
+    fn carry_on(&mut self, now: Instant) {
+        match self.interrupted {
+            Some(Interrupted::Told)
+                if now.saturating_duration_since(self.last_output) >= QUIET
+                    && !self.parser.screen().contents().trim().is_empty()
+                    && !matches!(self.status(), Status::Working | Status::Blocked) =>
+            {
+                self.type_text(CARRY_ON);
+                self.interrupted = Some(Interrupted::Typed(now));
+            }
+            Some(Interrupted::Typed(at)) if now.saturating_duration_since(at) >= ENTER_AFTER => {
+                self.type_text("\r");
+                self.seen(); // Its work from here on is guessed like any task the user started.
+                self.interrupted = None;
+            }
+            _ => {}
+        }
     }
 
     /// Types `text` into the program as if from the keyboard, unlike `paste`.
@@ -751,6 +795,7 @@ pub fn spawn(
         last_output: Instant::now(),
         burst: None,
         guess: Status::Idle,
+        interrupted: None,
     })
 }
 
@@ -807,8 +852,9 @@ impl Tab {
     }
 }
 
-/// A tab as a session saves it: what it runs, a Claude tab's conversation, and its name.
-pub type Saved = (Kind, Option<String>, Option<String>);
+/// A tab as a session saves it: what it runs, a Claude tab's conversation, its name, and whether
+/// its agent was working, to be asked to continue when Kalipso reopens.
+pub type Saved = (Kind, Option<String>, Option<String>, bool);
 
 /// A tab that runs a program, as the Skills popover lists it.
 pub struct Running {
@@ -1087,7 +1133,8 @@ impl Terminals {
         Ok(term)
     }
 
-    /// The programs open in tabs, with each Claude tab's conversation, and which is active.
+    /// The programs open in tabs, with each Claude tab's conversation and whether it works, and
+    /// which is active.
     pub fn saved(&self) -> (Vec<Saved>, usize) {
         let mut active = 0;
         let mut tabs = Vec::new();
@@ -1096,7 +1143,8 @@ impl Terminals {
                 if index == self.active {
                     active = tabs.len();
                 }
-                tabs.push((term.kind, term.session.clone(), term.name.clone()));
+                let (session, name) = (term.session.clone(), term.name.clone());
+                tabs.push((term.kind, session, name, term.working()));
             }
         }
         (tabs, active)
@@ -1135,15 +1183,36 @@ impl Terminals {
         counts
     }
 
-    /// Brings the tabs' guesses up to `now`. Returns whether one changed.
+    /// Brings the tabs' guesses up to `now`, and tells the agents the user said to continue.
+    /// Returns whether a guess changed.
     pub fn tick(&mut self, now: Instant) -> bool {
         let mut changed = false;
         for tab in &mut self.tabs {
             if let Tab::Run(term) = tab {
                 changed |= term.tick(now);
+                term.carry_on(now);
             }
         }
         changed
+    }
+
+    /// How many agents were working when Kalipso closed and wait to hear whether to continue.
+    pub fn interrupted(&self) -> usize {
+        (self.tabs.iter())
+            .filter(|tab| matches!(tab, Tab::Run(term) if term.interrupted == Some(Interrupted::Asking)))
+            .count()
+    }
+
+    /// The user's answer for the agents that were working when Kalipso closed: with `yes`, each
+    /// is told to continue once it's ready.
+    pub fn carry_on(&mut self, yes: bool) {
+        for tab in &mut self.tabs {
+            if let Tab::Run(term) = tab
+                && term.interrupted == Some(Interrupted::Asking)
+            {
+                term.interrupted = yes.then_some(Interrupted::Told);
+            }
+        }
     }
 
     /// Makes tab `number` the active one.
@@ -1156,15 +1225,29 @@ impl Terminals {
     }
 
     /// Reopens tabs as `saved` gave them. Claude tabs resume their conversations, each other
-    /// agent's first tab its last session, and terminals start afresh. Returns why one couldn't
-    /// start.
+    /// agent's first tab its last session, and terminals start afresh. Those that were working
+    /// wait to hear whether to continue. Returns why one couldn't start.
     pub fn restore(&mut self, tabs: Vec<Saved>, active: usize) -> Option<String> {
         let mut error = None;
         self.resume_last = crate::agents::claude::AGENTS.iter().collect();
-        for (kind, session, name) in tabs {
+        let claude_dir = crate::agents::ide::claude_dir();
+        for (kind, session, name, working) in tabs {
+            // Only an agent that picks up where it was can continue it.
+            let resumes = match (kind, session.as_deref()) {
+                (Kind::Claude, Some(id)) => {
+                    crate::agents::claude::is_id(id)
+                        && crate::agents::claude::conversation(&claude_dir, &self.root, id)
+                            .is_file()
+                }
+                (Kind::Agent(agent), _) => {
+                    !agent.resume.is_empty() && self.resume_last.contains(&agent)
+                }
+                _ => false,
+            };
             match self.start(kind, self.next_number, None, session) {
                 Ok(mut term) => {
                     term.name = name;
+                    term.interrupted = (working && resumes).then_some(Interrupted::Asking);
                     self.tabs.push(Tab::Run(Box::new(term)));
                     self.next_number += 1;
                 }
@@ -1208,7 +1291,7 @@ impl Terminals {
     }
 
     fn keep_closed(&mut self, term: &Term, cwd: Option<PathBuf>) {
-        let saved = (term.kind, term.session.clone(), term.name.clone());
+        let saved = (term.kind, term.session.clone(), term.name.clone(), false);
         self.closed.push((saved, cwd));
     }
 
@@ -1216,7 +1299,7 @@ impl Terminals {
     /// its conversation, and a terminal starts in its folder. Returns whether there was one,
     /// or why it couldn't start.
     pub fn reopen(&mut self) -> Result<bool, String> {
-        let Some(((kind, session, name), cwd)) = self.closed.pop() else {
+        let Some(((kind, session, name, _), cwd)) = self.closed.pop() else {
             return Ok(false);
         };
         let term = match cwd.filter(|dir| dir.is_dir()) {

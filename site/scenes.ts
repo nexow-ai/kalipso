@@ -4,6 +4,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { Kalipso } from './record.ts';
 
 type Block = { text: string } | { tool: string; input: object };
@@ -21,12 +22,14 @@ export type Scene = {
   replies?: Reply[];
   /** Settings for kalipso-cli's config.json, over the defaults record.ts writes. */
   config?: object;
-  /** Opens the welcome instead of the project. */
+  /** Opens the welcome instead of the project, or the tabs the window's record has if `setup` wrote one. */
   welcome?: boolean;
   /** What the screen shows once the window is ready to film. */
   ready?: string | RegExp;
   /** Whether the pointer shows. */
   mouse?: boolean;
+  /** Gets the window ready before filming starts. */
+  before?: (k: Kalipso) => Promise<void>;
   run: (k: Kalipso) => Promise<void>;
 };
 
@@ -385,6 +388,74 @@ async function openTab(k: Kalipso, name: string, text: string) {
   await k.wait(1);
   await k.press('Enter', 'Open it: its own files, editor and Claude Code', 'Return', 0.3);
   await k.until('for shortcuts');
+}
+
+/**
+ * The Kalipso window "Agents that carry on" opens to: these projects, in this order, as in a real
+ * window of sixteen, each in its folder under home. kalipso has its real code; the others a README.
+ * Each lists the Claude Code tabs its session reopens.
+ */
+const WINDOW: [string, number][] = [
+  ['labs/linkedin-spider', 0], ['Documents/quantika', 1], ['labs/kalipso', 2], ['labs/claudia', 0],
+  ['labs/solucky.me/solucky', 0], ['labs/kwami-labs/kwami.io', 0], ['labs/nexow.studio/auris-nm', 0],
+  ['labs/nexow.studio/nexow-studio', 1], ['labs/nexow.ai/nexow', 0], ['labs/nexow.ai/onelove', 0],
+  ['labs/nexow.ai/metagora', 0], ['labs/nexow.ai/video-studio', 0], ['labs/phone-farm/social-factory', 0],
+  ['labs/darwinagents.com/darwin-agents', 0], ['Documents/claude-jobs', 0], ['Documents/aurea-exit', 0],
+];
+const KALIPSO = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+/** Writes the window's record and each project's session under `home`, as Kalipso keeps them. */
+function sixteen(home: string) {
+  const settings = join(home, '.claude.json');
+  const claude = JSON.parse(readFileSync(settings, 'utf8'));
+  const config = join(home, '.config/kalipso');
+  const tabs = WINDOW.map(([rel, agents], i) => {
+    const dir = join(home, rel);
+    const name = rel.split('/').at(-1)!;
+    if (name === 'kalipso') execFileSync('git', ['clone', '-q', '--depth', '1', '--branch', 'dev', `file://${KALIPSO}`, dir]);
+    else {
+      mkdirSync(dir, { recursive: true });
+      git(dir, ['init', '-q']);
+      write(dir, { 'README.md': `# ${name}\n` });
+    }
+    claude.projects[dir] = claude.projects[join(home, 'tides')];
+    const files = name === 'kalipso' ? [{ path: join(dir, 'src/project/session.rs'), line: 0, column: 0 }] : [];
+    const session = { root: dir, files, file: 0, tabs: Array.from({ length: agents }, () => ({ kind: 'claude', session: null })), tab: 0 };
+    write(join(config, 'sessions'), { [`${dir.replace(/[^A-Za-z0-9]/g, '-')}.json`]: JSON.stringify(session) });
+    return { pane: i + 1, root: dir, title: name };
+  });
+  writeFileSync(settings, JSON.stringify(claude));
+  write(config, { 'window.json': JSON.stringify([{ active: 2, tabs }]) });
+}
+
+/** What the agents work on, so long that only the window closing stops them. */
+const TASKS: [string, string][] = [
+  ['kalipso', 'Write tests for every public function in src/project/session.rs'],
+  ['kalipso', 'Review the Changes tab code and list what could be simpler'],
+  ['quantika', 'Backtest the momentum strategy on the last five years'],
+  ['nexow-studio', 'Fix the layout shift on the home page and check every page after'],
+];
+const BUSY: Reply = { ask: new RegExp(TASKS.map(([, task]) => task).join('|')), tools: true, think: 900, turns: [[say('Done.')]] };
+const CARRY_ON: Reply = {
+  ask: /continue\s*$/,
+  tools: true,
+  think: 6,
+  turns: [[say(`Picking up where I stopped. The session was cut off mid-task, so I'll check what's already done before going on.\n\n${'Reading what changed so far, then the next step of the plan. '.repeat(40)}`)]],
+};
+
+/** Types into the Terminal pane of the project tab titled `title`, off camera, as a person would. */
+async function prompt(k: Kalipso, title: string, text: string, tab = 0) {
+  const panes: { pane_id: number; title: string }[] = JSON.parse(k.cli('list', '--format', 'json'));
+  const pane = String(panes.find((p) => p.title === title)!.pane_id);
+  const send = (bytes: string) => k.cli('send-text', '--no-paste', '--pane-id', pane, bytes);
+  send('\x1b[1;7D'); // Ctrl+Alt+←: from the Explorer round to the Terminal pane.
+  await k.wait(0.4);
+  for (let i = 0; i < tab; i++) send('\x1b[1;2C'), await k.wait(0.4); // Shift+→: the next tab.
+  send(text);
+  await k.wait(0.6);
+  send('\r');
+  await k.wait(0.6);
+  for (let i = 0; i < tab; i++) send('\x1b[1;2D'), await k.wait(0.4);
 }
 
 // ---- The scenes ----
@@ -841,6 +912,54 @@ export const SCENES: Scene[] = [
       await k.press('y', 'Yes: its tab closes, and the others stay', 'y', 1);
       await k.until(() => k.focus() !== '2', 10);
       await k.wait(3);
+    },
+  },
+  {
+    name: 'carry-on',
+    welcome: true,
+    config: { theme: 'Northern Lights', accent: 'Magenta' },
+    setup: (root) => sixteen(dirname(root)),
+    ready: 'linkedin-spider',
+    replies: [CARRY_ON, BUSY],
+    async before(k) {
+      k.focus();
+      await k.until('for shortcuts', 60);
+      for (const [title, task] of TASKS.slice(1)) {
+        await prompt(k, title, task, title === 'kalipso' ? 1 : 0);
+      }
+      await k.wait(3);
+    },
+    async run(k) {
+      k.chapter('put-two-agents-to-work');
+      k.say('', 'Sixteen projects in one window, agents at work in three of them');
+      await k.wait(3);
+      k.say(`"${TASKS[0][1]}"`, 'One more task for Claude');
+      await k.type(TASKS[0][1], 40);
+      await k.wait(0.5);
+      await k.press('Enter', 'Send it: ● on its tab, and on the project', 'Return', 3);
+      await k.press('Ctrl+Shift+2', 'quantika: its agent at work too', 'ctrl+shift+2', 3);
+      await k.press('Ctrl+Shift+8', 'And nexow-studio', 'ctrl+shift+8', 3);
+      await k.press('Ctrl+Shift+3', 'Back to kalipso: two agents at work here', 'ctrl+shift+3', 3);
+      k.chapter('pull-the-plug');
+      k.say('kill -9', 'The window dies, as in a crash, a reboot or a dead battery');
+      await k.wait(1.5);
+      k.crash();
+      await k.wait(3.5);
+      k.chapter('open-it-again');
+      k.say('', 'Open Kalipso again, as from its icon');
+      await k.reopen();
+      // The tab in front changes as the window reopens them all.
+      await k.until(() => (k.focus(), k.screen().some((line) => line.includes('continue?'))), 40);
+      k.say('', 'Every project is back, and one question for all their agents');
+      k.poster();
+      await k.wait(4.5);
+      await k.press('y', 'Yes: each agent gets "continue" once it has started', 'y', 1);
+      await k.until('Picking up where I stopped', 60);
+      k.say('', 'Back at work where it stopped, in its own conversation');
+      await k.wait(3.5);
+      await k.press('Ctrl+Shift+2', 'quantika carries on too', 'ctrl+shift+2', 3.5);
+      await k.press('Ctrl+Shift+8', 'And nexow-studio: one answer, every project', 'ctrl+shift+8', 3.5);
+      await k.press('Ctrl+Shift+3', 'kalipso', 'ctrl+shift+3', 2.5);
     },
   },
   {
