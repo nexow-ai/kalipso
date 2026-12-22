@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.47.0](https://github.com/nexow-ai/kalipso/compare/v0.46.0...v0.47.0) (2026-12-22)
+
+### Features
+
+* **site:** add a video to the tab menus tutorial ([1638442](https://github.com/nexow-ai/kalipso/commit/1638442d6bced43dc521d42756c6d1f285feaf80))
+
+### Bug Fixes
+
+* **release:** build kalipso-cli on Ubuntu 24.04, for glibc 2.39 ([45e4cac](https://github.com/nexow-ai/kalipso/commit/45e4caccc7e2dfce680a6860a173cf6f66c711d4))
+* **site:** fit each page's description to what search results show ([7b4ad68](https://github.com/nexow-ai/kalipso/commit/7b4ad68d95f4b0a254450d0e9cef68f09e75f593))
+* **site:** link a folder in the docs to its page on GitHub ([6149da7](https://github.com/nexow-ai/kalipso/commit/6149da7e80256f70f10aa4b6bbe87555e2aa7e86))
+* **site:** record the tutorial videos as the Kalipso window shows them ([ef1a6aa](https://github.com/nexow-ai/kalipso/commit/ef1a6aa8c9c4987d80d660743e50a1c3740c67d4))
+* **site:** say the editor has Claude's suggestions and Ctrl+K edits ([6460157](https://github.com/nexow-ai/kalipso/commit/646015707a68309ef6a7ed699906830e8853d432))
+
 ## [0.46.0](https://github.com/nexow-ai/kalipso/compare/v0.45.1...v0.46.0) (2026-12-22)
 
 ### Features
