@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.45.0](https://github.com/nexow-ai/kalipso/compare/v0.44.0...v0.45.0) (2026-12-22)
+
+### Features
+
+* **desktop:** open every Kalipso window full screen ([870b706](https://github.com/nexow-ai/kalipso/commit/870b706580cf111e58593ec6f41d1a39a6e14483))
+
 ## [0.44.0](https://github.com/nexow-ai/kalipso/compare/v0.43.0...v0.44.0) (2026-12-21)
 
 ### Features

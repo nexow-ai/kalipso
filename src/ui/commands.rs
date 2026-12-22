@@ -252,7 +252,7 @@ pub const COMMANDS: &[Command] = &[
     window("Next project tab", "Ctrl+Tab", "next"),
     window("Previous project tab", "Ctrl+Shift+Tab", "previous"),
     window(
-        "Full screen, and back to the small window",
+        "Small window, and back to full screen",
         "Alt+Enter",
         "fullscreen",
     ),

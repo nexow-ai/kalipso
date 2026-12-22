@@ -68,7 +68,7 @@ const AUTO_UPDATE: &str = "Check for updates every hour";
 const ZOOM: &str = "Zoom the focused pane";
 /// The command whose row has a ✓ while the Terminal pane is split.
 const SPLIT_TERMINAL: &str = "Terminal pane: split in two, one tab above the other";
-const FULL_SCREEN: &str = "Full screen, and back to the small window";
+const FULL_SCREEN: &str = "Small window, and back to full screen";
 const SHOW_FILES: &str = "Show the Explorer";
 const SHOW_TERMINAL: &str = "Show the Terminal pane";
 /// The Layout popover's arrangements: the Explorer and Terminal panes' shares of the width, 0 for

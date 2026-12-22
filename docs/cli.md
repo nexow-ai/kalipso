@@ -82,8 +82,8 @@ marks the current one. A row that runs a command shows its keys at the end, as a
 - **Layout**: go to a pane, zoom, split the Terminal pane in two, hide or show the Explorer and
   Terminal panes (a ✓ on those shown),
   and a layout: default (which also brings back hidden panes and ends a zoom), wide editor, wide
-  terminal, or editor and terminal half each. In the Kalipso window, also full screen and back
-  (Alt+Enter), its splits (a terminal above, below or on either side) and its opacity, from 40% to
+  terminal, or editor and terminal half each. In the Kalipso window, also a small window and back to
+  full screen (Alt+Enter), its splits (a terminal above, below or on either side) and its opacity, from 40% to
   100% (70% by default). Also whether the Explorer shows dotfiles and ignored files, and whether
   the footer shows market quotes.
 - **Theme**: themes and accent colors, tried out as you move over them. See [Themes](#themes).
