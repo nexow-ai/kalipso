@@ -78,6 +78,8 @@ pub enum Then {
     OpenMatch(String),
     StartServer(usize),
     Update(String),
+    /// Tell the agents that were working when Kalipso closed to continue.
+    CarryOn,
     /// The Changes tab's `b`: the branch whose changes to show, then the one to compare with.
     CompareHead,
     CompareBase(String),
@@ -800,3 +802,7 @@ pub fn draw_modal(
     }
     (area, TabHits(hits), Default::default())
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/modal.rs"]
+mod tests;

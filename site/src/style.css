@@ -389,6 +389,8 @@ body.docs { height: 100dvh; overflow: hidden; padding-bottom: 0; }
 .editor > .pbody { container-type: inline-size; }
 .doc > .video { --w: min(100cqw - 6ch, 1280px); width: var(--w); margin: 2rem 0 2.4rem calc((100% - var(--w)) / 2 - 2ch); }
 .doc > .video::before { content: none; }
+.clip { margin: 2.4rem 0 0; }
+.clip figcaption a { color: var(--accent); }
 .video video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: #090b10; border: 1px solid var(--line); }
 .video figcaption { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem 2ch; margin-top: .55rem; font-size: 12.5px; color: var(--muted); }
 .video figcaption span { display: flex; align-items: center; gap: 1ch; }

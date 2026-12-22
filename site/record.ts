@@ -57,11 +57,16 @@ function stub(replies: Reply[], root: string) {
       // --json-schema asks for its answer through a StructuredOutput tool, and ends when it has it.
       if (tools.has('StructuredOutput') && reply?.json && !turn) blocks = [{ tool: 'StructuredOutput', input: reply.json }];
       const ends = blocks.some((b) => 'tool' in b) ? 'tool_use' : 'end_turn';
+      // A client that dies mid-answer, as when its window is killed, ends it.
+      res.on('error', () => {});
+      const gone = new Promise((r) => res.on('close', r));
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       const ev = (type: string, data: object) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
       const usage = { input_tokens: 2000, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
       ev('message_start', { message: { id: `msg_${Date.now()}`, type: 'message', role: 'assistant', model: body.model, content: [], stop_reason: null, stop_sequence: null, usage } });
-      await sleep(reply?.think ?? 0.6);
+      // Unref'd, so a long think left behind by a killed client doesn't keep node running.
+      await Promise.race([new Promise((r) => setTimeout(r, (reply?.think ?? 0.6) * 1000).unref()), gone]);
+      if (res.destroyed) return;
       for (const [index, b] of blocks.entries()) {
         if ('text' in b) {
           ev('content_block_start', { index, content_block: { type: 'text', text: '' } });
@@ -129,6 +134,8 @@ function sandbox(scene: Scene, dir: string, api: string) {
     ANTHROPIC_BASE_URL: api,
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
     DISABLE_AUTOUPDATER: '1',
+    // As the Kalipso app sets it: kalipso-cli then knows it's in the window, and draws its project tabs.
+    KALIPSO_APP: join(LIB, 'kalipso'),
   };
   mkdirSync(env.XDG_RUNTIME_DIR, { mode: 0o700 });
   mkdirSync(join(dir, 'bin'));
@@ -185,6 +192,9 @@ export class Kalipso {
     throw new Error(`never showed ${what}:\n${this.screen().join('\n')}`);
   }
   wait = sleep;
+  /** Kills the window, as a crash would, and opens it again as its icon does: record() sets them. */
+  crash = () => {};
+  reopen = async () => {};
   /** Starts a section of the tutorial: its heading's id in the Markdown. */
   chapter(id: string) {
     this.chapters[id] = Math.max(0, this.now());
@@ -251,29 +261,51 @@ async function record(scene: Scene) {
     return p;
   };
   try {
-    bg('Xvfb', [display, '-screen', '0', `${W}x${H}x24`, '-nolisten', 'tcp'], 'xvfb.log');
+    bg('Xvfb', [display, '-screen', '0', `${W}x${H}x24`, '-nolisten', 'tcp', '-br'], 'xvfb.log');
     await sleep(1);
-    const gui = bg(
-      join(LIB, 'wezterm/usr/bin/wezterm-gui'),
-      ['--config-file', join(LIB, 'config/kalipso.lua'), '--config', 'font_size=15.0', '--config', 'window_padding={left=16,right=16,top=14,bottom=10}',
-        'start', '--class', 'kalipso', '--cwd', scene.welcome ? env.HOME : root, '--', CLI, ...(scene.welcome ? [] : [root])],
-      'wezterm.log',
-    );
-    const win = run('xdotool', ['search', '--sync', '--class', 'kalipso'], env).trim().split('\n')[0];
-    run('xdotool', ['windowmove', win, '0', '0', 'windowsize', win, String(W), String(H), 'windowfocus', win, 'mousemove', String(W - 2), String(H - 2)], env);
+    // From home the window reopens the tabs its record has, as from its icon, or else the welcome.
+    const home = scene.welcome;
+    const launch = () => {
+      const gui = bg(
+        join(LIB, 'wezterm/usr/bin/wezterm-gui'),
+        ['--config-file', join(LIB, 'config/kalipso.lua'), '--config', 'font_size=15.0', '--config', 'window_padding={left=16,right=16,top=14,bottom=10}',
+          'start', '--class', 'kalipso', '--cwd', home ? env.HOME! : root, '--', CLI, ...(home ? [] : [root])],
+        'wezterm.log',
+      );
+      const win = run('xdotool', ['search', '--sync', '--class', 'kalipso'], env).trim().split('\n')[0];
+      run('xdotool', ['windowmove', win, '0', '0', 'windowsize', win, String(W), String(H), 'windowfocus', win, 'mousemove', String(W - 2), String(H - 2)], env);
+      return gui;
+    };
+    let gui = launch();
     const k = new Kalipso(env, join(env.XDG_RUNTIME_DIR!, `wezterm/gui-sock-${gui.pid}`));
-    for (let i = 0; ; i++) {
-      try {
-        await k.until(scene.ready ?? 'for shortcuts', 20);
-        break;
-      } catch (e) {
-        if (i > 1) throw e;
+    const ready = async () => {
+      for (let i = 0; ; i++) {
+        try {
+          await k.until(scene.ready ?? 'for shortcuts', 20);
+          break;
+        } catch (e) {
+          if (i > 1) throw e;
+        }
       }
-    }
+    };
+    await ready();
+    k.crash = () => gui.kill('SIGKILL');
+    k.reopen = async () => {
+      gui = launch();
+      k.sock = join(env.XDG_RUNTIME_DIR!, `wezterm/gui-sock-${gui.pid}`);
+      await k.until(() => {
+        try {
+          return !!k.focus();
+        } catch {
+          return false;
+        }
+      });
+    };
     const pane = JSON.parse(k.cli('list', '--format', 'json'))[0].size;
     const [w, h] = [pane.pixel_width / pane.cols, pane.pixel_height / pane.rows];
     k.cell = { w, h, x: (W - pane.pixel_width) / 2, y: 14 };
     await sleep(2);
+    await scene.before?.(k);
     // HOLD=1 leaves the window up to drive by hand, with the DISPLAY and socket it prints.
     if (process.env.HOLD) {
       writeFileSync(join(dir, 'display'), display);

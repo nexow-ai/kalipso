@@ -23,6 +23,11 @@ When kalipso-cli installs an update, from any project tab, the window closes wit
 the new version opens them again, as it does after **Ctrl+Q** → *Quit Kalipso: all tabs*. The
 question warns when a tab has unsaved files, which would be lost. See [Updates](installation.md#updates).
 
+Agents that were at work when the window closed, whether for an update, a crash or a reboot, aren't
+lost either. Once the tabs are back, Kalipso asks once whether to tell them all to continue, and
+**y** puts every one of them, in every project, back to work. See
+[When Kalipso closes mid-task](agents.md#when-kalipso-closes-mid-task).
+
 ## Several projects in one window
 
 Each tab of the Kalipso window is a project of its own: its own kalipso-cli, with its own files,

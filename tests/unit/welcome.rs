@@ -237,3 +237,273 @@ fn its_shell_opens_the_folder_it_cds_to() {
     type_keys(&mut welcome, "exit\r");
     pump(&mut welcome, |welcome| welcome.popup.is_none());
 }
+
+fn key(code: KeyCode, modifiers: KeyModifiers) -> Event {
+    Event::Key(event::KeyEvent::new(code, modifiers))
+}
+
+fn selected(welcome: &Welcome) -> &Row {
+    &welcome.rows[welcome.list.selected().unwrap()]
+}
+
+/// Draws the welcome on a `width` by `height` screen and returns its rows of text.
+fn draw_text(welcome: &mut Welcome, width: u16, height: u16) -> Vec<String> {
+    let mut terminal =
+        ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, height)).unwrap();
+    terminal.draw(|frame| welcome.draw(frame)).unwrap();
+    let buffer = terminal.backend().buffer();
+    (0..height)
+        .map(|y| {
+            let row: String = (0..width).map(|x| buffer[(x, y)].symbol()).collect();
+            row.trim_end().to_owned()
+        })
+        .collect()
+}
+
+#[test]
+fn paths_under_home_are_written_with_a_tilde() {
+    let home = Path::new("/home/ada");
+    assert_eq!(tilde(home, home), "~");
+    assert_eq!(tilde(&home.join("code/app"), home), "~/code/app");
+    assert_eq!(tilde(Path::new("/srv/app"), home), "/srv/app");
+    assert_eq!(
+        tilde(Path::new("/home/adam/app"), home),
+        "/home/adam/app",
+        "a folder whose name only starts the same isn't under it"
+    );
+}
+
+#[test]
+fn esc_clears_what_is_typed_before_it_quits_and_ctrl_q_or_c_quit_at_once() {
+    let home = temp_dir("esc");
+    let projects = vec![(home.join("app"), "recent"), (home.join("web"), "git")];
+    let mut welcome = Welcome::new(home.clone(), projects, false);
+    type_keys(&mut welcome, "zzz");
+    assert_eq!(welcome.rows[0], Row::Nothing, "nothing matches");
+    let esc = key(KeyCode::Esc, KeyModifiers::NONE);
+    assert_eq!(welcome.handle(esc.clone()), Continue(()));
+    assert_eq!(welcome.input.text(), "", "the first Esc clears the field");
+    assert_eq!(welcome.rows[0], Row::Folder(home.join("app"), "recent"));
+    assert_eq!(welcome.handle(esc), Break(None), "the second quits");
+
+    for c in ['q', 'c'] {
+        let mut welcome = Welcome::new(home.clone(), Vec::new(), false);
+        type_keys(&mut welcome, "abc");
+        let ctrl = key(KeyCode::Char(c), KeyModifiers::CONTROL);
+        assert_eq!(welcome.handle(ctrl), Break(None), "Ctrl+{c}");
+    }
+}
+
+#[test]
+fn ctrl_t_opens_a_terminal_only_in_the_kalipso_window() {
+    let home = temp_dir("ctrl-t");
+    let mut welcome = Welcome::new(home.clone(), Vec::new(), false);
+    let ctrl_t = key(KeyCode::Char('t'), KeyModifiers::CONTROL);
+    assert_eq!(welcome.handle(ctrl_t.clone()), Continue(()));
+    assert_eq!(welcome.input.text(), "", "and it types nothing");
+    let mut welcome = Welcome::new(home, Vec::new(), true);
+    assert_eq!(welcome.handle(ctrl_t), Break(Some(Choice::Terminal)));
+}
+
+#[test]
+fn released_keys_are_ignored_and_a_paste_loses_its_line_breaks() {
+    let home = temp_dir("paste");
+    fs::create_dir_all(home.join("code")).unwrap();
+    let mut welcome = Welcome::new(home.clone(), Vec::new(), false);
+    let mut release = event::KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE);
+    release.kind = KeyEventKind::Release;
+    assert_eq!(welcome.handle(Event::Key(release)), Continue(()));
+    assert_eq!(welcome.input.text(), "");
+
+    let pasted = format!("{}/co\r\n", home.display());
+    assert_eq!(welcome.handle(Event::Paste(pasted)), Continue(()));
+    assert_eq!(welcome.input.text(), format!("{}/co", home.display()));
+    assert_eq!(
+        welcome.rows[0],
+        Row::Folder(home.join("code"), ""),
+        "it filters at once"
+    );
+    assert_eq!(
+        welcome.handle(key(KeyCode::Enter, KeyModifiers::NONE)),
+        Break(Some(Choice::Folder(home.join("code"))))
+    );
+}
+
+#[test]
+fn page_keys_and_the_wheel_move_the_selection_past_headings() {
+    let home = temp_dir("page");
+    let mut welcome = Welcome::new(home, Vec::new(), false);
+    let last = welcome.rows.len() - 1;
+    assert_eq!(
+        welcome.handle(key(KeyCode::PageDown, KeyModifiers::NONE)),
+        Continue(())
+    );
+    // With no list drawn yet a page is one row: from Nothing to the shell.
+    assert_eq!(*selected(&welcome), Row::Shell);
+    welcome.list_area = Rect::new(0, 0, 80, 10);
+    assert_eq!(
+        welcome.handle(key(KeyCode::PageDown, KeyModifiers::NONE)),
+        Continue(())
+    );
+    assert!(
+        matches!(selected(&welcome), Row::Link(_)),
+        "headings are passed over"
+    );
+    for _ in 0..10 {
+        assert_eq!(
+            welcome.handle(key(KeyCode::PageDown, KeyModifiers::NONE)),
+            Continue(())
+        );
+    }
+    assert_eq!(
+        welcome.list.selected(),
+        Some(last),
+        "it stops at the last link"
+    );
+    assert_eq!(welcome.rows[last], Row::Link(LINKS.len() - 1));
+    for _ in 0..10 {
+        assert_eq!(
+            welcome.handle(key(KeyCode::PageUp, KeyModifiers::NONE)),
+            Continue(())
+        );
+    }
+    assert_eq!(welcome.list.selected(), Some(0));
+
+    let wheel = |kind| {
+        Event::Mouse(event::MouseEvent {
+            kind,
+            column: 0,
+            row: 0,
+            modifiers: KeyModifiers::NONE,
+        })
+    };
+    assert_eq!(
+        welcome.handle(wheel(MouseEventKind::ScrollDown)),
+        Continue(())
+    );
+    assert_eq!(*selected(&welcome), Row::Shell);
+    assert_eq!(
+        welcome.handle(wheel(MouseEventKind::ScrollUp)),
+        Continue(())
+    );
+    assert_eq!(welcome.list.selected(), Some(0));
+}
+
+#[test]
+fn a_click_opens_the_row_under_it_but_not_a_heading_or_outside_the_list() {
+    let home = temp_dir("click");
+    let projects = vec![(home.join("a"), "recent"), (home.join("b"), "git")];
+    let mut welcome = Welcome::new(home.clone(), projects, false);
+    draw_text(&mut welcome, 80, 40);
+    let list = welcome.list_area;
+    let click = |row| {
+        Event::Mouse(event::MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: list.x + 2,
+            row,
+            modifiers: KeyModifiers::NONE,
+        })
+    };
+    assert_eq!(
+        welcome.row_at(list.x, list.y + 3),
+        None,
+        "the gap is a heading"
+    );
+    assert_eq!(
+        welcome.row_at(list.x, list.y.saturating_sub(1)),
+        None,
+        "above the list"
+    );
+    assert_eq!(welcome.handle(click(list.y + 3)), Continue(()));
+    assert_eq!(
+        welcome.handle(click(list.y + 1)),
+        Break(Some(Choice::Folder(home.join("b")))),
+        "the second folder"
+    );
+    // A link opens in the browser (not in tests) and says so.
+    let first_link = welcome
+        .rows
+        .iter()
+        .position(|r| *r == Row::Link(0))
+        .unwrap();
+    assert_eq!(
+        welcome.handle(click(list.y + first_link as u16)),
+        Continue(())
+    );
+    assert_eq!(
+        welcome.message.as_deref(),
+        Some("Opening https://kalipso.sh/tutorials/first-session/")
+    );
+    assert_eq!(
+        welcome.handle(key(KeyCode::Down, KeyModifiers::NONE)),
+        Continue(())
+    );
+    assert_eq!(welcome.message, None, "the next key clears the message");
+}
+
+#[test]
+fn it_draws_the_version_the_field_hint_the_rows_and_the_keys() {
+    let home = temp_dir("draw");
+    let projects = vec![(home.join("code/app"), "recent")];
+    let mut welcome = Welcome::new(home.clone(), projects, false);
+    let rows = draw_text(&mut welcome, 100, 40);
+    let version = concat!("Kalipso v", env!("CARGO_PKG_VERSION"));
+    assert!(rows[1].starts_with(version), "{}", rows[1]);
+    assert!(rows[1].ends_with("Multi-agent open-source IDE for the terminal"));
+    assert_eq!(
+        rows[3],
+        "Open a folder › a path like ~/code/app, or a word to find a project"
+    );
+    assert!(rows[5].starts_with("  ~/code/app"));
+    assert!(
+        rows[5].ends_with("recent"),
+        "the tag on the right: {}",
+        rows[5]
+    );
+    assert_eq!(rows[6], format!("  {SHELL}"));
+    assert_eq!(rows[8], "Learn on kalipso.sh");
+    assert!(rows[9].starts_with("  Tutorial  Your first session"));
+    assert!(
+        rows[9].ends_with("kalipso.sh/tutorials/first-session/"),
+        "{}",
+        rows[9]
+    );
+    assert_eq!(rows[39], "↑↓ move  Enter open  Tab complete  Esc quit");
+
+    let mut welcome = Welcome::new(home.clone(), Vec::new(), true);
+    let rows = draw_text(&mut welcome, 100, 40);
+    assert_eq!(
+        rows[5],
+        "  No projects yet: type a folder's path to open it"
+    );
+    assert!(rows[7].starts_with("  Terminal: just a shell, no project"));
+    assert!(rows[7].ends_with("Ctrl+T"));
+    assert!(rows[39].contains("Ctrl+T terminal  Esc quit"));
+    type_keys(&mut welcome, "zz");
+    let rows = draw_text(&mut welcome, 100, 40);
+    assert_eq!(rows[3], "Open a folder › zz");
+    assert_eq!(rows[5], "  No folder matches");
+}
+
+#[test]
+fn a_wide_screen_centers_a_hundred_columns_and_a_narrow_one_still_draws() {
+    let home = temp_dir("narrow");
+    let many: Vec<_> = (0..12)
+        .map(|n| (home.join(format!("p{n}")), "git"))
+        .collect();
+    let mut welcome = Welcome::new(home.clone(), many, false);
+    let rows = draw_text(&mut welcome, 140, 40);
+    assert!(
+        rows[1].starts_with(&" ".repeat(20)),
+        "centered: {}",
+        rows[1]
+    );
+    let more = rows
+        .iter()
+        .find(|row| row.contains("… and 2 more"))
+        .unwrap();
+    assert!(more.contains("type to find them"));
+    for (width, height) in [(1, 1), (10, 5), (30, 8)] {
+        draw_text(&mut welcome, width, height);
+    }
+}

@@ -54,6 +54,11 @@ const HISTORY_PAGE: usize = 1000;
 const UNCOMMITTED: &str = "Uncommitted changes";
 /// Seconds without input before an update is offered, so a popup doesn't catch keys meant for a pane.
 const OFFER_UPDATE_WHEN_IDLE: u32 = 10;
+/// How long a reopened Kalipso window's record may take to have this tab, before the question
+/// whether interrupted agents continue goes without the window's other projects.
+const WINDOW_CATCH_UP: Duration = Duration::from_secs(5);
+/// The longest that question gets: a popup's title is one line, at most 96 columns with its border.
+const CARRY_ON_WIDTH: usize = 90;
 /// Columns a pane keeps when the border beside it is dragged.
 const MIN_PANE_WIDTH: u16 = 10;
 
@@ -542,6 +547,9 @@ pub struct App {
     update: Option<String>,
     /// The window's last update answer when this tab asked, for a new one to put it away.
     update_seen: Option<(String, SystemTime)>,
+    /// When this tab reopened its session, until the user answers whether the agents that were
+    /// working when Kalipso closed continue. An answer in any of the window's tabs since counts.
+    carry_since: Option<SystemTime>,
     /// Seconds since the last input.
     idle: u32,
     /// Whether the window has the keyboard, as far as the terminal says.
@@ -701,6 +709,7 @@ impl App {
             told_selection: None,
             update: None,
             update_seen: None,
+            carry_since: None,
             idle: 0,
             window_focused: true,
             to_terminal: String::new(),
@@ -1567,7 +1576,83 @@ impl App {
         };
         self.message = session::restore(&saved, &self.root, &mut self.editor, &mut self.claude);
         self.session = saved;
+        self.carry_since = Some(SystemTime::now());
         self.needs_draw = true;
+    }
+
+    /// Once reopened, asks whether the agents that were working when Kalipso closed continue,
+    /// as a crash, a restart or an update stopped them: this project's and, in the Kalipso
+    /// window, every other project's, as each of its tabs asks and one answer counts for all.
+    /// While it asks, the count follows the window's record, which gets each tab as it reopens.
+    fn ask_to_carry_on(&mut self) {
+        let Some(since) = self.carry_since else {
+            return;
+        };
+        let config = &self.servers.config_path;
+        if let Some((yes, at)) = self
+            .in_window
+            .then(|| session::carry_on_answer(config))
+            .flatten()
+            && at >= since
+        {
+            if let Some(Modal::Confirm {
+                then: Then::CarryOn,
+                ..
+            }) = self.modal
+            {
+                self.modal = None;
+                self.needs_draw = true;
+            }
+            self.carry_on(yes);
+            return;
+        }
+        let asking = matches!(
+            self.modal,
+            Some(Modal::Confirm {
+                then: Then::CarryOn,
+                ..
+            })
+        );
+        if self.modal.is_some() && !asking {
+            return;
+        }
+        let mut projects = match self.window_pane.filter(|_| self.in_window) {
+            Some(pane) => match session::interrupted(config, pane, &self.root) {
+                Some(others) => others,
+                None if since.elapsed().is_ok_and(|age| age < WINDOW_CATCH_UP) => return,
+                None => Vec::new(),
+            },
+            None => Vec::new(),
+        };
+        let here = self.claude.interrupted();
+        if here > 0 {
+            projects.insert(0, (self.project_name(), here));
+        }
+        if projects.is_empty() {
+            if !asking {
+                self.carry_since = None;
+            }
+            return;
+        }
+        let title = carry_on_question(&projects);
+        match &mut self.modal {
+            Some(Modal::Confirm { title: shown, .. }) if *shown == title => return,
+            Some(Modal::Confirm { title: shown, .. }) => *shown = title,
+            _ => {
+                self.modal = Some(Modal::Confirm {
+                    title,
+                    then: Then::CarryOn,
+                })
+            }
+        }
+        self.needs_draw = true;
+    }
+
+    /// The user's answer for the agents that were working when Kalipso closed, given here or in
+    /// another of the window's tabs: with yes, each is told to continue once it's ready.
+    fn carry_on(&mut self, yes: bool) {
+        self.carry_since = None;
+        self.claude.carry_on(yes);
     }
 
     /// Saves what's open, when it has changed, so closing the window loses none of it.
@@ -3207,6 +3292,7 @@ impl App {
                     self.save_widths();
                 }
                 self.idle = self.idle.saturating_add(1);
+                self.ask_to_carry_on();
                 self.offer_update();
                 // The quotes that don't fit take turns.
                 self.needs_draw |= !self.quotes.is_empty() && self.ticks.is_multiple_of(QUOTE_TURN);
@@ -4040,6 +4126,13 @@ impl App {
                 {
                     update::answer(&self.servers.config_path, tag);
                 }
+                if let Then::CarryOn = then {
+                    if self.in_window {
+                        session::answer_carry_on(&self.servers.config_path, yes);
+                    }
+                    self.carry_on(yes);
+                    return;
+                }
                 if yes {
                     self.finish(then, String::new());
                 }
@@ -4345,6 +4438,7 @@ impl App {
         let text = |err: std::io::Error| err.to_string();
         match then {
             Then::Quit => self.should_quit = true,
+            Then::CarryOn => self.carry_on(true),
             Then::QuitTabs if value.starts_with(QUIT_ALL) => self.quit_all(),
             Then::QuitTabs => self.leave(Then::Quit),
             // The window closes this tab too, once it has heard.
@@ -5456,6 +5550,38 @@ impl App {
 /// The percent a Layout popover's opacity row is for.
 /// What a project's agents are doing, for its tab, from how many wait on an answer, work, are
 /// done and failed: `?2` for two waiting, else the mark of the first of failed, working and done.
+/// The question whether the agents that were working when Kalipso closed continue, for
+/// `projects`, each with how many: as many of their names as fit on a popup's one line, then how
+/// many more.
+fn carry_on_question(projects: &[(String, usize)]) -> String {
+    let agents: usize = projects.iter().map(|(_, count)| count).sum();
+    let (were, them) = match agents {
+        1 => ("agent was", "it"),
+        _ => ("agents were", "them"),
+    };
+    let question = |shown: usize| {
+        let mut names: Vec<String> = (projects[..shown].iter())
+            .map(|(name, _)| name.clone())
+            .collect();
+        match projects.len() - shown {
+            0 => {}
+            1 if shown == 0 => names.push("1 project".to_owned()),
+            more if shown == 0 => names.push(format!("{more} projects")),
+            more => names.push(format!("{more} more")),
+        }
+        let names = match names.split_last() {
+            Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+            _ => names.concat(),
+        };
+        format!("{agents} {were} interrupted in {names}. Tell {them} to continue?")
+    };
+    (0..=projects.len())
+        .rev()
+        .map(question)
+        .find(|title| title.chars().count() <= CARRY_ON_WIDTH)
+        .unwrap_or_else(|| question(0))
+}
+
 fn agents_mark([blocked, working, done, failed]: [usize; 4]) -> Span<'static> {
     let status = match () {
         _ if blocked > 0 => {

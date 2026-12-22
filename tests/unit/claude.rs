@@ -297,3 +297,212 @@ fn the_agents_page_names_every_agent_and_its_installer() {
         "docs/agents.md lacks Claude Code's installer"
     );
 }
+
+/// A command's words, as text.
+fn argv(command: &CommandBuilder) -> Vec<String> {
+    (command.get_argv().iter())
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect()
+}
+
+#[test]
+fn folder_names_make_everything_but_ascii_letters_and_digits_a_dash() {
+    assert_eq!(
+        folder_name(Path::new("/home/me/my.project_x")),
+        "-home-me-my-project-x"
+    );
+    assert_eq!(folder_name(Path::new("/srv/App2")), "-srv-App2");
+    assert_eq!(
+        folder_name(Path::new("/a b/café")),
+        "-a-b-caf-",
+        "a space and an accented letter are one dash each"
+    );
+}
+
+#[test]
+fn a_conversation_is_saved_in_its_projects_folder_by_its_id() {
+    assert_eq!(
+        conversation(Path::new("/c"), Path::new("/a b"), "4f1c"),
+        Path::new("/c/projects/-a-b/4f1c.jsonl")
+    );
+}
+
+#[test]
+fn the_latest_conversation_is_the_newest_jsonl_file_only() {
+    let claude = dir("latest-others");
+    let root = Path::new("/work/app");
+    let saved = claude.join("projects/-work-app");
+    fs::create_dir_all(&saved).unwrap();
+    let old = fs::File::create(saved.join("a1.jsonl")).unwrap();
+    old.set_modified(std::time::UNIX_EPOCH + Duration::from_secs(9))
+        .unwrap();
+    fs::write(saved.join("notes.txt"), "newer, but not a conversation").unwrap();
+    fs::write(saved.join("b2.json"), "{}").unwrap();
+    assert_eq!(
+        latest_conversation(&claude, root).as_deref(),
+        Some("a1"),
+        "other files don't count, however new"
+    );
+    assert_eq!(
+        latest_conversation(&claude, Path::new("/work/other")),
+        None,
+        "another project's folder isn't looked at"
+    );
+}
+
+#[test]
+fn ids_are_hex_digits_and_dashes_that_cannot_pass_as_an_option() {
+    for id in ["4f1c", "ABCDEF", "4f1c-", "0", "4f1c-9a2b-0000"] {
+        assert!(is_id(id), "{id:?} is an id");
+    }
+    for odd in [
+        "", "-4f1c", "--resume", "g", "4f1c 9", "../x", "4f1c\n", "4f1c;rm",
+    ] {
+        assert!(!is_id(odd), "{odd:?} isn't an id");
+    }
+}
+
+#[test]
+fn new_ids_are_unique_lowercase_version_4_uuids() {
+    let mut seen = std::collections::HashSet::new();
+    for _ in 0..200 {
+        let id = new_id();
+        assert!(is_id(&id), "{id}");
+        assert_eq!(id.len(), 36, "{id}");
+        assert!(
+            id.chars()
+                .all(|c| c == '-' || c.is_ascii_digit() || c.is_ascii_lowercase()),
+            "lowercase: {id}"
+        );
+        assert_eq!(&id[14..15], "4", "version 4: {id}");
+        assert!("89ab".contains(&id[19..20]), "the RFC 4122 variant: {id}");
+        assert!(seen.insert(id.clone()), "{id} came twice");
+    }
+}
+
+#[test]
+fn a_claude_tab_runs_the_launcher_in_the_project_with_its_words_in_order() {
+    let root = Path::new("/work/app");
+    let env = [("KALIPSO_X".to_owned(), "1".to_owned())];
+    let command = launch(
+        root,
+        &env,
+        ("claude-haiku-5-5", "low"),
+        ("9a2b", false),
+        Some("hi"),
+    );
+    assert_eq!(
+        argv(&command),
+        [
+            "/bin/sh",
+            "-c",
+            LAUNCH,
+            "kalipso",
+            "claude",
+            "Claude Code",
+            INSTALL,
+            "--model",
+            "claude-haiku-5-5",
+            "--effort",
+            "low",
+            "--session-id",
+            "9a2b",
+            "hi",
+        ]
+    );
+    assert_eq!(
+        command.get_cwd().map(Path::new),
+        Some(root),
+        "it starts in the project"
+    );
+    assert_eq!(
+        command
+            .get_env("KALIPSO_X")
+            .and_then(|value| value.to_str()),
+        Some("1"),
+        "the tab's environment is added"
+    );
+}
+
+#[test]
+fn every_agent_has_its_own_label_program_and_installer() {
+    let mut labels = std::collections::HashSet::new();
+    let mut programs = std::collections::HashSet::new();
+    for agent in AGENTS.iter() {
+        assert!(labels.insert(agent.label), "{} twice", agent.label);
+        assert!(programs.insert(agent.program), "{} twice", agent.program);
+        assert!(
+            !agent.program.is_empty() && !agent.program.contains(char::is_whitespace),
+            "{}: a program is one word",
+            agent.label
+        );
+        assert_ne!(agent.program, "claude", "Claude Code has its own launch");
+        assert!(
+            !agent.install.is_empty(),
+            "{} has an installer",
+            agent.label
+        );
+    }
+    assert!(MODELS.contains(&DEFAULT.0), "the default model is offered");
+    assert!(
+        EFFORTS.contains(&DEFAULT.1),
+        "the default effort is offered"
+    );
+}
+
+#[test]
+fn an_agent_tab_runs_its_program_with_its_own_arguments() {
+    let root = Path::new("/work/app");
+    let env = [("KALIPSO_X".to_owned(), "1".to_owned())];
+    let amp = AGENTS.iter().find(|a| a.program == "amp").unwrap();
+    let fixed = [
+        "/bin/sh",
+        "-c",
+        LAUNCH,
+        "kalipso",
+        "amp",
+        "Amp",
+        amp.install,
+    ];
+    assert_eq!(
+        argv(&agent(amp, root, &env, true)),
+        fixed,
+        "Amp can't resume, so a reopened tab starts it bare"
+    );
+    let droid = AGENTS.iter().find(|a| a.program == "droid").unwrap();
+    let resumed = agent(droid, root, &env, true);
+    assert_eq!(argv(&resumed)[7..], ["--resume"]);
+    assert_eq!(
+        argv(&agent(droid, root, &env, false)).len(),
+        7,
+        "a new one is bare"
+    );
+    assert_eq!(
+        resumed.get_cwd().map(Path::new),
+        Some(root),
+        "it starts in the project"
+    );
+    assert_eq!(
+        resumed
+            .get_env("KALIPSO_X")
+            .and_then(|value| value.to_str()),
+        Some("1")
+    );
+}
+
+#[test]
+fn a_reopened_agent_tab_reaches_its_program_with_the_resume_flags() {
+    let home = dir("agent-resume");
+    script(
+        &home.join("bin/codex"),
+        "echo \"fake codex with $*\"; sleep 5",
+    );
+    let path = format!("{}/bin:/usr/bin:/bin", home.display());
+    let codex = AGENTS.iter().find(|a| a.program == "codex").unwrap();
+    let (mut term, rx) = start(agent(codex, &home, &env(&home, "/bin/sh", &path), true));
+    assert!(
+        wait_for(&mut term, &rx, "fake codex with resume --last"),
+        "{}",
+        term.contents()
+    );
+}

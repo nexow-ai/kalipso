@@ -109,3 +109,43 @@ fn reopening_the_project_resumes_the_conversation_its_claude_tab_had() {
     wait_until("started claude again", || sandbox.claude_runs().len() == 2);
     assert_eq!(id_after(&sandbox.claude_runs()[1], "--resume"), id);
 }
+
+const CTRL_P: &str = "\x10";
+const CTRL_S: &str = "\x13";
+
+#[test]
+fn a_file_found_with_ctrl_p_edited_and_saved_is_on_disk_and_quitting_asks_about_the_rest() {
+    let sandbox = Sandbox::new("edit");
+    let notes = sandbox.project.join("notes.txt");
+    fs::write(&notes, "one\n").unwrap();
+    let mut kalipso = sandbox.start(&[]);
+    kalipso.wait_for("notes.txt");
+    kalipso.keys(CTRL_P);
+    kalipso.wait_for("Open file");
+    kalipso.keys("notes\r");
+    kalipso.keys("two ");
+    kalipso.wait_for("two one");
+    assert_eq!(
+        fs::read_to_string(&notes).unwrap(),
+        "one\n",
+        "not saved yet"
+    );
+    kalipso.keys(CTRL_S);
+    wait_until("saved notes.txt", || {
+        fs::read_to_string(&notes).is_ok_and(|text| text == "two one\n")
+    });
+
+    kalipso.keys("x");
+    kalipso.wait_for("two xone");
+    kalipso.keys(CTRL_Q);
+    kalipso.wait_for("Terminal will be closed, unsaved files will be lost. Quit?");
+    kalipso.keys("n");
+    kalipso.keys(CTRL_S);
+    wait_until("saved again", || {
+        fs::read_to_string(&notes).is_ok_and(|text| text == "two xone\n")
+    });
+    kalipso.keys(CTRL_Q);
+    kalipso.wait_for("Terminal will be closed. Quit?");
+    kalipso.keys("y");
+    assert_eq!(kalipso.wait_exit(), 0);
+}
