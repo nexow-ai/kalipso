@@ -22,10 +22,10 @@ the tool, model and skills that suit its task.
 
 </div>
 
-![kalipso-cli with the Explorer on the left, showing the Files tree, src/claude.rs open in the editor with twelve lines selected, and Claude Code on the right, whose prompt shows those twelve selected lines](docs/screenshot.png)
+![The Kalipso window with sixteen projects in tabs, three of them marked as having agents at work; in the kalipso tab, the Explorer on the left, src/project/session.rs in the editor, and two Claude Code tabs on the right, one of them writing tests](docs/screenshot.png)
 
-<sub>kalipso-cli on its own repository, in the Kalipso window's default theme. Claude Code sees the
-lines selected in the editor.</sub>
+<sub>The Kalipso window with sixteen projects open, in the Northern Lights theme: kalipso-cli on its
+own repository, with two Claude Code agents at work.</sub>
 
 ## Why Kalipso
 
