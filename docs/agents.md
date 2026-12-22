@@ -228,6 +228,29 @@ Only the first tab of each agent other than Claude Code resumes, as these agents
 their last session in the folder; the others start new ones. After an update, Claude carries on with
 the conversation it had open.
 
+### When Kalipso closes mid-task
+
+A crash, a reboot, a power cut, the system ending the window when memory runs low, or an update:
+any of them stops your agents in the middle of their work. Kalipso doesn't wait until the end to
+find out which agents were busy. As they work, it saves which ones are at work (● on their tab), so
+it knows even when it had no time to save anything at the end.
+
+When it opens again, every project gets its tabs back, and Kalipso asks once:
+
+```text
+5 agents were interrupted in kalipso, api, web and 1 more. Tell them to continue?
+```
+
+- **y**: each of them gets `continue` typed into it, once it has started and gone quiet, and carries
+  on where it stopped. A Claude Code tab picks up its own conversation, and any other agent its last
+  session.
+- **n** or **Esc**: they wait at their prompt, with their history, for you.
+
+In the Kalipso window, every project's tab asks the same question, and the answer you give in one
+counts for all of them. Only agents that were at work count. One waiting on you (?) or done (✓)
+wasn't interrupted, and neither was one that can't resume: Amp, or a second tab of an agent that
+only picks up its last session.
+
 ## Working on separate branches
 
 Two agents editing the same files trip over each other. Ask each to work in its own git worktree and

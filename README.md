@@ -33,6 +33,9 @@ lines selected in the editor.</sub>
   sessions as you like: Claude Code, Codex, Antigravity CLI, OpenCode, Copilot CLI, Aider, Qwen Code,
   Cursor CLI, Amp, Crush, Goose and Droid, next to plain terminals. They pick up their last session
   when Kalipso reopens, all but Amp, which starts a new thread.
+- **Work that survives a crash.** A crash, a reboot or an update stops no agent for good. Kalipso
+  saves which agents are at work as they go, and when it reopens it asks once, then tells every
+  interrupted agent, in every project, to continue where it stopped.
 - **Different tools, models and skills per session.** Two Claude tabs can run Opus 5.5 and Haiku 5.5
   while Codex and OpenCode use their own models and providers. One popover lists every agent's
   skills, sends one to the right tab, and turns them on or off in each agent's own settings.
@@ -144,6 +147,8 @@ Alt+T in the Terminal pane asks what to run in the new tab:
   `$name`, `@name`…) into the right tab, and turns skills on or off in each agent's own settings.
 - **Sessions come back.** Reopen Kalipso in the folder and Claude's tabs resume their conversations,
   and each other agent's first tab its last session, but Amp's, which starts a new thread.
+- **Agents that carry on.** Those that were working when Kalipso closed, by crash, reboot or update,
+  get one question when it reopens: **y** types `continue` into each of them, in every project tab.
 - **Work on separate branches.** Give each agent a worktree, then compare their branches with
   yours, cherry-pick commits or have Claude review them in the Changes tab.
 
@@ -231,7 +236,7 @@ Browse it at **<https://kalipso.sh/>**, or read the Markdown in [`docs/`](docs/)
 | [Editor](docs/editor.md) | Editing keys, previews and images, Ctrl+K and suggestions, Claude's proposed edits |
 | [Explorer](docs/files.md) | The tree: making, moving, renaming and deleting files |
 | [Git](docs/git.md) | Changes, History, commits and pull requests Claude writes, comparing branches |
-| [Coding agents](docs/agents.md) | The twelve agents, installing them, models, skills, sessions that come back |
+| [Coding agents](docs/agents.md) | The twelve agents, installing them, models, skills, sessions that come back and carry on |
 | [Keyboard shortcuts](docs/keys.md) | Every key, by where it works |
 | [Language servers](docs/language-servers.md) | Supported servers, consent, features |
 | [Settings and files](docs/configuration.md) | What's saved where, environment variables, network requests |
