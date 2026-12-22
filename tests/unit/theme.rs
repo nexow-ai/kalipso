@@ -144,3 +144,88 @@ fn footer_colors_read_on_every_themes_background() {
         "why MUTED exists"
     );
 }
+
+#[test]
+fn the_saved_opacity_stays_between_ten_and_a_hundred_percent() {
+    use serde_json::json;
+    assert_eq!(saved_opacity(&json!({"opacity": 80})), Some(80));
+    assert_eq!(
+        saved_opacity(&json!({"opacity": 3})),
+        Some(10),
+        "never all but gone"
+    );
+    assert_eq!(saved_opacity(&json!({"opacity": 0})), Some(10));
+    assert_eq!(saved_opacity(&json!({"opacity": 250})), Some(100));
+    assert_eq!(
+        saved_opacity(&json!({"opacity": u64::MAX})),
+        Some(100),
+        "no wrap-around"
+    );
+    assert_eq!(saved_opacity(&json!({})), None, "not set");
+    assert_eq!(
+        saved_opacity(&json!({"opacity": "80"})),
+        None,
+        "a string isn't a number"
+    );
+    assert_eq!(saved_opacity(&json!({"opacity": -5})), None);
+    assert_eq!(saved_opacity(&json!(null)), None);
+    assert_eq!(opacity(55), user_var("KALIPSO_OPACITY", "55"));
+}
+
+#[test]
+fn user_vars_are_base64_in_an_iterm_sequence() {
+    assert_eq!(
+        user_var("KALIPSO", "1"),
+        "\x1b]1337;SetUserVar=KALIPSO=MQ==\x07"
+    );
+    assert_eq!(
+        user_var("X", ""),
+        "\x1b]1337;SetUserVar=X=\x07",
+        "empty clears it"
+    );
+    assert_eq!(
+        user_var("KALIPSO_ROOT", "/home/ä"),
+        "\x1b]1337;SetUserVar=KALIPSO_ROOT=L2hvbWUvw6Q=\x07",
+        "UTF-8 bytes"
+    );
+}
+
+#[test]
+fn colors_are_written_the_way_terminals_read_them() {
+    assert_eq!(rgb("#AEE2FF"), "rgb:ae/e2/ff");
+    assert_eq!(rgb("000000"), "rgb:00/00/00", "the # is optional");
+    // Every theme gives the window either its number or three colors and maybe a gradient.
+    for (index, (name, ..)) in THEMES.iter().enumerate() {
+        let told = window_theme(index);
+        if index < WINDOW_THEMES {
+            assert_eq!(told, (index + 1).to_string(), "{name}");
+        } else {
+            let colors = told.split(' ').count();
+            let expected = if gradient(name).is_some() { 6 } else { 3 };
+            assert_eq!(colors, expected, "{name}: {told}");
+        }
+    }
+    // A sequence has all sixteen palette colors and the three of the theme.
+    for (name, ..) in THEMES {
+        let out = sequence(name).unwrap();
+        assert_eq!(out.matches("\x1b]4;").count(), 16, "{name}");
+        for code in ["\x1b]10;", "\x1b]11;", "\x1b]12;"] {
+            assert_eq!(out.matches(code).count(), 1, "{name}: {code:?}");
+        }
+    }
+    assert!(
+        RESET.contains("\x1b]104\x07"),
+        "the palette goes back to the terminal's"
+    );
+}
+
+#[test]
+fn accents_have_names_of_their_own() {
+    let mut names: Vec<&str> = ACCENTS.iter().map(|(name, _)| *name).collect();
+    names.sort();
+    names.dedup();
+    assert_eq!(names.len(), ACCENTS.len());
+    // Only a name in the list sets it; the accent stays what it was otherwise.
+    assert!(!set_accent(""));
+    assert!(!set_accent("cyan"), "names are matched exactly");
+}

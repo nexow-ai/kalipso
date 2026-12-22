@@ -1841,7 +1841,11 @@ impl Editor {
     pub fn path_renamed(&mut self, old: &Path, new: &Path) {
         for doc in &mut self.docs {
             if let Some(rest) = doc.path.as_deref().and_then(|p| p.strip_prefix(old).ok()) {
-                let moved = new.join(rest);
+                // Joining "" would add a slash: the renamed file itself is `new` as it is.
+                let moved = match rest.as_os_str().is_empty() {
+                    true => new.to_path_buf(),
+                    false => new.join(rest),
+                };
                 doc.disk = stamp_of(&moved);
                 doc.path = Some(moved);
             }

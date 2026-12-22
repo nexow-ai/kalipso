@@ -3857,3 +3857,2327 @@ fn files_dropped_on_the_window_go_to_the_focused_pane() {
         Some(moved.as_path())
     );
 }
+
+// ---------------------------------------------------------------------------------------------
+// More of the app: layout and its helpers, every prompt and popover, the footer at exact widths,
+// and what workers send back. Kept together at the end of the file.
+// ---------------------------------------------------------------------------------------------
+
+/// The footer's ten buttons, as they draw when they all fit.
+const FOOTER_BUTTONS: &str =
+    " Project ▴  Keys ▴  Find  Search  Claude ▴  Skills ▴  Git ▴  Layout ▴  Theme ▴  Stats ▴ ";
+
+/// The footer's version, at its right end.
+fn version_tag() -> String {
+    format!("  v{} ▴ ", env!("CARGO_PKG_VERSION"))
+}
+
+/// The last row of a `width`×`height` screen.
+fn footer_text(app: &mut App, width: u16, height: u16) -> String {
+    row_text(&render(app, width, height), height - 1)
+}
+
+/// The open list's selected row, as an index into what it shows.
+fn picked_index(app: &App) -> usize {
+    match &app.modal {
+        Some(Modal::Pick { selected, .. }) => *selected,
+        _ => panic!("no list is open"),
+    }
+}
+
+/// The open list's title and rows.
+fn listed(app: &App) -> (String, Vec<String>) {
+    match &app.modal {
+        Some(Modal::Pick { title, items, .. }) => (title.clone(), items.clone()),
+        _ => panic!("no list is open"),
+    }
+}
+
+/// Selects the open list's row that is `row`, then presses Enter on it.
+fn choose_listed(app: &mut App, row: &str) {
+    let Some(Modal::Pick {
+        items,
+        shown,
+        selected,
+        ..
+    }) = &mut app.modal
+    else {
+        panic!("no list is open")
+    };
+    *selected = (shown.iter().position(|&index| items[index] == row))
+        .unwrap_or_else(|| panic!("no {row} in {items:?}"));
+    press(app, KeyCode::Enter, KeyModifiers::NONE);
+}
+
+/// The open prompt's title and what is typed in it.
+fn prompt(app: &App) -> (String, String) {
+    match &app.modal {
+        Some(Modal::Input { title, input, .. }) => (title.clone(), input.text()),
+        _ => panic!("no prompt is open"),
+    }
+}
+
+/// The open question's title.
+fn question(app: &App) -> String {
+    match &app.modal {
+        Some(Modal::Confirm { title, .. }) => title.clone(),
+        _ => panic!("no question is open"),
+    }
+}
+
+/// Selects the Explorer's row named `name`.
+fn select_row(app: &mut App, name: &str) {
+    app.files.selected = (app.files.rows.iter().position(|row| row.name == name))
+        .unwrap_or_else(|| panic!("no {name} in the Explorer"));
+}
+
+/// Whether the first Terminal tab's screen shows `text`.
+fn terminal_shows(app: &App, text: &str) -> bool {
+    match app.claude.tabs.first() {
+        Some(term::Tab::Run(term)) => term.contents().contains(text),
+        _ => false,
+    }
+}
+
+/// Waits until the active Terminal tab's program works in `dir`, as a new shell gets there just
+/// after it starts.
+fn wait_for_cwd(app: &App, dir: &Path) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while app.claude.active_cwd().as_deref() != Some(dir) {
+        assert!(Instant::now() < deadline, "the shell never got to {dir:?}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn paste_event(text: &str) -> Event {
+    Event::Input(TermEvent::Paste(text.to_owned()))
+}
+
+#[test]
+fn a_project_row_or_typed_folder_names_a_home_folder_an_absolute_one_or_one_in_the_base() {
+    let home = home();
+    assert_eq!(
+        project_in("~/code/kalipso"),
+        Some(home.join("code/kalipso"))
+    );
+    assert_eq!(
+        project_in("~"),
+        Some(home.clone()),
+        "the home folder itself"
+    );
+    assert_eq!(project_in("/srv/app"), Some(PathBuf::from("/srv/app")));
+    assert_eq!(project_in(SHELL), None, "a row that isn't a folder");
+    assert_eq!(project_in("relative/dir"), None);
+    let base = Path::new("/work");
+    assert_eq!(typed_folder("fresh", base), PathBuf::from("/work/fresh"));
+    assert_eq!(
+        typed_folder("/elsewhere/x", base),
+        PathBuf::from("/elsewhere/x")
+    );
+    assert_eq!(typed_folder("~/x", base), home.join("x"));
+}
+
+#[test]
+fn the_panes_share_the_width_and_their_borders_and_the_footer_are_found_by_the_mouse() {
+    let areas = Areas::compute(Rect::new(0, 0, 100, 30), None, 0.18, 0.4);
+    assert_eq!(areas.files, Rect::new(0, 0, 18, 29));
+    assert_eq!(areas.editor, Rect::new(18, 0, 42, 29));
+    assert_eq!(areas.claude, Rect::new(60, 0, 40, 29));
+    assert_eq!(areas.status, Rect::new(0, 29, 100, 1), "the footer's row");
+
+    assert_eq!(
+        areas.border_at(17, 3),
+        Some((Focus::Files, 1)),
+        "its last column"
+    );
+    assert_eq!(
+        areas.border_at(18, 3),
+        Some((Focus::Files, 0)),
+        "or the next"
+    );
+    assert_eq!(areas.border_at(16, 3), None);
+    assert_eq!(areas.border_at(59, 10), Some((Focus::Claude, 1)));
+    assert_eq!(areas.border_at(60, 10), Some((Focus::Claude, 0)));
+    assert_eq!(areas.border_at(18, 29), None, "not on the footer");
+
+    assert_eq!(areas.pane_at(0, 0), Some(Focus::Files));
+    assert_eq!(areas.pane_at(17, 28), Some(Focus::Files));
+    assert_eq!(areas.pane_at(18, 0), Some(Focus::Editor));
+    assert_eq!(areas.pane_at(99, 28), Some(Focus::Claude));
+    assert_eq!(areas.pane_at(5, 29), None, "the footer isn't a pane");
+
+    // A hidden Explorer has no border to drag.
+    let areas = Areas::compute(Rect::new(0, 0, 100, 30), None, 0.0, 0.4);
+    assert!(areas.files.is_empty());
+    assert_eq!(areas.editor, Rect::new(0, 0, 60, 29));
+    assert_eq!(areas.border_at(0, 5), None);
+    assert_eq!(areas.border_at(59, 5), Some((Focus::Claude, 1)));
+}
+
+#[test]
+fn the_files_menu_rows_drop_the_prefix_and_start_with_a_capital() {
+    let row = |name| file_menu_row(commands::named(name).unwrap());
+    assert_eq!(row("Files: new file"), "New file  n");
+    assert_eq!(row("Files: move to the Trash"), "Move to the Trash  Delete");
+    assert_eq!(
+        row("Files: collapse all folders"),
+        "Collapse all folders  C"
+    );
+}
+
+#[test]
+fn opacity_rows_name_their_percent_and_saved_widths_must_be_shares() {
+    assert_eq!(opacity_in("Window opacity: 85%"), Some(85));
+    assert_eq!(opacity_in("Window opacity: 70% (default)"), Some(70));
+    assert_eq!(opacity_in("Window opacity: lots"), None);
+    assert_eq!(opacity_in("Theme: Netrunner"), None);
+
+    let panes = |files: f64, claude: f64| json!({"panes": {"files": files, "claude": claude}});
+    assert_eq!(saved_widths(&panes(0.25, 0.5)), (0.25, 0.5));
+    assert_eq!(
+        saved_widths(&panes(0.95, -0.1)),
+        (0.18, 0.4),
+        "a share past nine tenths, or below none, is the default's"
+    );
+    assert_eq!(saved_widths(&json!({"panes": "wide"})), (0.18, 0.4));
+}
+
+#[test]
+fn git_status_letters_sort_conflicts_staged_and_changed_files_as_vs_code_does() {
+    for (code, kind) in [
+        ("UU", (0, '!')),
+        ("AU", (0, '!')),
+        ("AA", (0, '!')),
+        ("DD", (0, '!')),
+        ("??", (2, 'U')),
+        ("A ", (1, 'A')),
+        ("R ", (1, 'R')),
+        (" M", (2, 'M')),
+        ("MD", (2, 'D')),
+        (" D", (2, 'D')),
+    ] {
+        assert_eq!(change_kind(code), kind, "{code:?}");
+    }
+}
+
+#[test]
+fn comparing_branches_lists_the_commits_then_the_files_each_keyed_by_kind() {
+    let comparison = git::Comparison {
+        base: "main".into(),
+        head: "side".into(),
+        commits: vec![git::LogLine {
+            hash: "abc1234".into(),
+            subject: "add b".into(),
+            date: "2 hours ago".into(),
+        }],
+        files: vec![
+            ("A".into(), "b.txt".into()),
+            ("D".into(), "old/gone.txt".into()),
+        ],
+        counts: HashMap::from([("b.txt".to_owned(), (3, 0))]),
+    };
+    let rows = compare_rows(&comparison, 40);
+    let keys: Vec<&str> = rows.iter().map(|(_, key)| key.as_str()).collect();
+    assert_eq!(keys, ["", "c:abc1234", "", "f:b.txt", "f:old/gone.txt"]);
+    let text: Vec<String> = rows.iter().map(|(line, _)| line.to_string()).collect();
+    assert!(text[0].starts_with("Commits 1 ─"), "{}", text[0]);
+    assert!(
+        text[1].starts_with("abc1234 add b") && text[1].ends_with("2h"),
+        "the commit's age is short: {}",
+        text[1]
+    );
+    assert!(text[2].starts_with("Files 2 ─"), "{}", text[2]);
+    assert!(
+        text[3].starts_with("b.txt") && text[3].ends_with("+3 A"),
+        "{}",
+        text[3]
+    );
+    assert!(
+        text[4].starts_with("gone.txt old") && text[4].ends_with(" D"),
+        "the folder after the name: {}",
+        text[4]
+    );
+    for (line, _) in &rows {
+        assert_eq!(line.width(), 40, "{line}");
+    }
+}
+
+#[test]
+fn a_commit_shows_its_names_in_the_history_and_its_details_under_it() {
+    use ratatui::widgets::Widget;
+    let mut commit = git::Commit {
+        hash: "a".repeat(40),
+        short: "aaaaaaa".into(),
+        parents: vec!["b".repeat(40), "c".repeat(40)],
+        refs: vec![
+            Ref::Head(Some("main".into())),
+            Ref::Remote("origin/main".into()),
+            Ref::Tag("v1".into()),
+        ],
+        author: "Ada".into(),
+        email: "ada@example.com".into(),
+        date: "2026-12-22 10:00".into(),
+        age: "3 hours ago".into(),
+        subject: "Merge side".into(),
+        body: "line one\nline two".into(),
+    };
+    let names: String = ref_spans(&commit.refs)
+        .iter()
+        .map(|span| span.content.as_ref())
+        .collect();
+    assert_eq!(names, "(HEAD -> main, origin/main, tag: v1) ");
+    assert!(ref_spans(&[]).is_empty(), "no names, no brackets");
+
+    let rows = history_rows(std::slice::from_ref(&commit), 6);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].1, "aaaaaaa", "keyed by its short hash");
+    let row = rows[0].0.to_string();
+    assert!(
+        row.ends_with("aaaaaaa (HEAD -> main, origin/main, tag: v1) Merge side  Ada, 3 hours ago"),
+        "{row}"
+    );
+
+    let details = |commit: &git::Commit| -> Vec<String> {
+        let mut buffer = ScreenBuffer::empty(Rect::new(0, 0, 50, 10));
+        commit_details(commit).render(buffer.area, &mut buffer);
+        (0..10)
+            .map(|row| row_text(&buffer, row).trim_end().to_owned())
+            .collect()
+    };
+    assert_eq!(
+        details(&commit),
+        [
+            "─".repeat(50),
+            "a".repeat(40),
+            "Ada <ada@example.com>".to_owned(),
+            "2026-12-22 10:00 (3 hours ago)".to_owned(),
+            "Merges bbbbbbb, ccccccc".to_owned(),
+            "(HEAD -> main, origin/main, tag: v1)".to_owned(),
+            "Merge side".to_owned(),
+            "line one".to_owned(),
+            "line two".to_owned(),
+            String::new(),
+        ]
+    );
+    commit.parents.truncate(1);
+    commit.refs.clear();
+    commit.body.clear();
+    let shown = details(&commit);
+    assert_eq!(shown[4], "Parent bbbbbbb", "one parent isn't a merge");
+    assert_eq!(shown[5], "Merge side", "no names, no line for them");
+}
+
+#[test]
+fn a_project_tab_s_mark_shows_how_many_agents_wait_or_else_the_worst_state() {
+    let mark = |counts| agents_mark(counts).content.into_owned();
+    assert_eq!(mark([0, 0, 0, 0]), "", "nothing running");
+    assert_eq!(mark([2, 1, 1, 1]), "?2", "waiting on an answer comes first");
+    assert_eq!(agents_mark([2, 0, 0, 0]).style.bg, Some(Color::Yellow));
+    assert_eq!(mark([0, 1, 1, 1]), "✗", "then a failure");
+    assert_eq!(mark([0, 1, 1, 0]), "●", "then work");
+    assert_eq!(mark([0, 0, 3, 0]), "✓", "then done");
+}
+
+#[test]
+fn a_pane_s_border_has_its_title_and_the_project_s_name_only_when_both_fit() {
+    use ratatui::widgets::Widget;
+    let top = |block: Block<'static>, width: u16| {
+        let mut buffer = ScreenBuffer::empty(Rect::new(0, 0, width, 3));
+        block.render(buffer.area, &mut buffer);
+        (row_text(&buffer, 0), buffer)
+    };
+    let named = |width| {
+        with_name(
+            pane_block(Focus::Editor, false),
+            Focus::Editor,
+            width,
+            "proj",
+        )
+    };
+    assert_eq!(top(named(20), 20).0, "╭ 2 Editor ────────╮");
+    assert!(!top(named(31), 31).0.contains("proj"), "one column short");
+    let (row, _) = top(named(32), 32);
+    assert!(
+        row.starts_with("╭ 2 Editor ─") && row.contains(" proj "),
+        "{row}"
+    );
+
+    let (_, plain) = top(pane_block(Focus::Files, false), 20);
+    assert_eq!(plain[(0, 0)].fg, Color::DarkGray, "a faint border");
+    assert_eq!(plain[(1, 0)].fg, Color::Gray);
+    assert!(!plain[(1, 0)].modifier.contains(Modifier::BOLD));
+    let (row, focused) = top(pane_block(Focus::Files, true), 20);
+    assert!(row.starts_with("╭ 1 Explorer "), "{row}");
+    assert!(
+        focused[(1, 0)].modifier.contains(Modifier::BOLD),
+        "the focused pane's title is bold"
+    );
+}
+
+#[test]
+fn the_git_popover_s_title_sums_up_the_branch_and_its_rows_are_the_git_tabs_commands() {
+    let (mut app, dir) = app_in("git-summary");
+    let title = |app: &mut App| {
+        app.open_popover(Popover::Git);
+        let (title, items) = listed(app);
+        app.modal = None;
+        (title, items)
+    };
+    assert_eq!(title(&mut app).0, "Not a git repository");
+    app.repo = true;
+    assert_eq!(title(&mut app).0, "⎇ detached HEAD · 0 changed");
+    app.branch = Some("main".into());
+    app.upstream = Some((0, 0));
+    app.status = vec![
+        (" M".into(), dir.join("a.txt")),
+        ("??".into(), dir.join("b.txt")),
+    ];
+    assert_eq!(
+        title(&mut app).0,
+        "⎇ main · 2 changed",
+        "even with its upstream"
+    );
+    app.upstream = Some((3, 0));
+    let (title, items) = title(&mut app);
+    assert_eq!(title, "⎇ main ↑3 ↓0 · 2 changed");
+
+    let git_commands = (commands::COMMANDS.iter())
+        .filter(|command| matches!(command.place, Place::Left(tab) if tab != 0))
+        .count();
+    assert_eq!(items.len(), git_commands);
+    assert!(items.contains(&"Changes: compare two branches  b".to_owned()));
+    assert!(items.contains(&"History: find a commit  /".to_owned()));
+    assert!(!items.iter().any(|item| item.starts_with("Files:")));
+}
+
+#[test]
+fn the_keys_popover_lists_the_focused_pane_s_and_tab_s_keys() {
+    let (mut app, _) = app_in("keys-popover");
+    let keys = |app: &mut App| {
+        app.open_popover(Popover::Keys);
+        let listed = listed(app);
+        app.modal = None;
+        listed
+    };
+    let (title, items) = keys(&mut app);
+    assert_eq!(title, "Keys in 1 Explorer");
+    let has = |items: &[String], row: &str| items.iter().any(|item| item == row);
+    assert!(has(&items, "Files: new file  n"));
+    assert!(has(&items, "Explorer: next tab  Shift+→"));
+    assert!(
+        has(&items, "Quit  Ctrl+Q"),
+        "and the keys that work anywhere"
+    );
+    assert!(!has(&items, "Changes: reload  R"), "not another tab's");
+    assert!(
+        !items
+            .iter()
+            .any(|item| item.starts_with("Close the project tab")),
+        "nor the Kalipso window's, outside it"
+    );
+
+    app.left = CHANGES;
+    let (_, items) = keys(&mut app);
+    assert!(has(&items, "Changes: reload  R"));
+    assert!(!has(&items, "Files: new file  n"));
+    assert!(!has(&items, "History: reload  R"));
+
+    app.focus = Focus::Claude;
+    let (title, items) = keys(&mut app);
+    assert_eq!(title, "Keys in 3 Terminal");
+    assert!(has(
+        &items,
+        "Terminal pane: scroll back (Esc leaves)  Alt+S"
+    ));
+    assert!(
+        !has(&items, "Changes: reload  R"),
+        "the tab is the Explorer's"
+    );
+    assert!(!has(&items, "Editor: save  Ctrl+S"));
+}
+
+#[test]
+fn the_claude_popover_sets_the_model_and_turns_suggestions_on_and_off() {
+    let (mut app, _) = app_in("claude-popover");
+    app.open_popover(Popover::Claude);
+    let (title, items) = listed(&app);
+    assert_eq!(title, "Claude: model and effort are for new tabs");
+    assert!(items.contains(&"New terminal tab  Alt+T 1".to_owned()));
+    for model in claude::MODELS {
+        assert!(items.contains(&format!("{MODEL}{model}")), "{model}");
+    }
+    assert_eq!(items.last().map(String::as_str), Some(AI_COMPLETE));
+
+    let (first, last) = (claude::MODELS[0], claude::MODELS[claude::MODELS.len() - 1]);
+    choose_listed(&mut app, &format!("{MODEL}{last}"));
+    assert_eq!(app.claude.model, last);
+    assert_eq!(app.servers.config["claude_model"], last);
+    assert_eq!(app.is_set(&format!("{MODEL}{last}")), Some(true));
+    assert_eq!(app.is_set(&format!("{MODEL}{first}")), Some(false));
+    assert!(app.modal.is_some(), "a setting keeps the popover open");
+
+    app.editor.ghost = Some(editor::Ghost {
+        doc: 0,
+        revision: 0,
+        at: editor::Pos::default(),
+        text: "stale".into(),
+    });
+    choose_listed(&mut app, AI_COMPLETE);
+    assert!(app.ai_complete);
+    assert_eq!(app.servers.config["ai_complete"], true);
+    assert_eq!(app.is_set(AI_COMPLETE), Some(true));
+    choose_listed(&mut app, AI_COMPLETE);
+    assert!(!app.ai_complete);
+    assert!(app.editor.ghost.is_none(), "a suggestion shown goes away");
+    assert_eq!(app.servers.config["ai_complete"], false);
+}
+
+#[test]
+fn the_theme_popover_starts_on_the_saved_theme_and_esc_goes_back_to_it() {
+    let (mut app, _) = app_in("theme-saved");
+    let saved = theme::THEMES[2].0;
+    app.servers.config["theme"] = json!(saved);
+    app.open_popover(Popover::Theme);
+    assert_eq!(picked_index(&app), 2, "on {saved}");
+    assert_eq!(
+        app.is_set(&format!("{ACCENT}{}", theme::ACCENTS[0].0)),
+        Some(true),
+        "the first accent until one is chosen"
+    );
+    app.to_terminal.clear();
+    press(&mut app, KeyCode::Down, KeyModifiers::NONE);
+    assert_eq!(
+        app.to_terminal,
+        theme::sequence(theme::THEMES[3].0).unwrap(),
+        "the next one on trial"
+    );
+    press(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+    assert!(app.modal.is_none());
+    assert!(
+        (app.to_terminal).ends_with(&theme::sequence(saved).unwrap()),
+        "back to the saved one"
+    );
+    assert!(app.themed);
+}
+
+#[test]
+fn the_kalipso_popover_offers_a_waiting_update_which_asks_first() {
+    let (mut app, _) = app_in("kalipso-popover");
+    app.open_popover(Popover::Kalipso);
+    let (title, items) = listed(&app);
+    assert_eq!(title, format!("Kalipso v{}", env!("CARGO_PKG_VERSION")));
+    assert_eq!(items, [AUTO_UPDATE]);
+
+    app.update = Some("v9.9.9".into());
+    app.open_popover(Popover::Kalipso);
+    assert_eq!(listed(&app).1, [AUTO_UPDATE, "Update and reopen: v9.9.9"]);
+    choose_listed(&mut app, "Update and reopen: v9.9.9");
+    assert_eq!(question(&app), "Kalipso v9.9.9 is out. Update and reopen?");
+    assert!(app.update.is_none(), "offered once");
+    press(&mut app, KeyCode::Char('n'), KeyModifiers::NONE);
+    assert!(app.modal.is_none(), "no means no, and nothing installs");
+
+    app.claude.new_tab(Kind::Shell, None).unwrap();
+    app.confirm_update("v9.9.9".into());
+    assert_eq!(
+        question(&app),
+        "Kalipso v9.9.9 is out. Terminal will be closed. Update and reopen?"
+    );
+}
+
+#[test]
+fn an_update_offer_waits_for_an_open_popup_and_a_finished_install_without_one_says_so() {
+    let (mut app, _) = app_in("update-waits");
+    let idle = |app: &mut App| (0..OFFER_UPDATE_WHEN_IDLE).for_each(|_| app.handle(Event::Tick));
+    app.handle(Event::Update("v9.0.0".into()));
+    app.modal = Some(Modal::Wait("Busy".into()));
+    idle(&mut app);
+    assert!(
+        matches!(app.modal, Some(Modal::Wait(_))),
+        "not over the popup"
+    );
+    assert_eq!(app.update.as_deref(), Some("v9.0.0"), "still waiting");
+    app.modal = None;
+    app.handle(Event::Tick);
+    assert_eq!(question(&app), "Kalipso v9.0.0 is out. Update and reopen?");
+
+    app.modal = None;
+    app.handle(Event::Installed(Ok(())));
+    assert_eq!(
+        app.message.as_deref(),
+        Some("Kalipso is updated. Reopen it to use the new version.")
+    );
+    assert!(!app.should_quit, "nobody was waiting for it");
+}
+
+#[test]
+fn the_project_popover_lists_what_to_do_and_more_in_the_kalipso_window() {
+    let (mut app, _, _rx) = project_app("rows");
+    app.open_popover(Popover::Project);
+    let (title, items) = listed(&app);
+    assert_eq!(
+        title,
+        format!("Project: {}", welcome::tilde(&app.root, &home()))
+    );
+    assert_eq!(
+        items,
+        [
+            SHELL,
+            "Open another folder: the welcome  Alt+O",
+            NEW_PROJECT,
+            CLONE,
+            RUN_TASK,
+            REVEAL_ROOT,
+            COPY_ROOT,
+            "New terminal tab  Alt+T 1",
+        ]
+    );
+    app.in_window = true;
+    app.open_popover(Popover::Project);
+    let (_, items) = listed(&app);
+    assert_eq!(items.len(), 10);
+    assert_eq!(items[2], "New project tab: the welcome  Ctrl+Shift+T");
+    assert_eq!(items[3], "New window: the welcome", "a window has no key");
+}
+
+#[test]
+fn the_project_popover_copies_the_path_reveals_the_folder_and_knows_the_open_project() {
+    let (mut app, _, _rx) = project_app("copy-root");
+    let root = app.root.display().to_string();
+    project_choose(&mut app, COPY_ROOT);
+    assert!(app.modal.is_none());
+    assert_eq!(app.clipboard, root);
+    assert_eq!(app.message, Some(format!("Copied {root}")));
+
+    project_choose(&mut app, REVEAL_ROOT);
+    assert!(app.modal.is_none());
+    assert_eq!(app.message, None, "the file manager opened");
+
+    let here = welcome::tilde(&app.root, &home());
+    app.apply_setting(&here);
+    assert_eq!(app.message.as_deref(), Some("That's the project open now"));
+    assert_eq!(app.switch, None);
+}
+
+#[test]
+fn a_clone_asks_for_a_repository_s_url_and_refuses_one_without_a_name() {
+    let (mut app, dir, _rx) = project_app("bad-clone");
+    project_choose(&mut app, CLONE);
+    assert_eq!(
+        prompt(&app),
+        (
+            format!(
+                "Clone a repository into {}/: its URL",
+                welcome::tilde(&dir, &home())
+            ),
+            String::new()
+        )
+    );
+    type_text(&mut app, "git@host:.dots");
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    assert!(app.modal.is_none());
+    assert_eq!(
+        app.message.as_deref(),
+        Some(r#""git@host:.dots" isn't a repository's URL"#)
+    );
+    project_choose(&mut app, CLONE);
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    assert_eq!(
+        app.message.as_deref(),
+        Some(r#""" isn't a repository's URL"#)
+    );
+    assert!(!dir.join(".dots").exists());
+}
+
+#[test]
+fn alt_o_goes_to_the_welcome_asking_first_when_that_would_lose_something() {
+    let (mut app, _) = app_in("alt-o");
+    app.set_focus(Focus::Editor);
+    app.handle(alt(KeyCode::Char('o')));
+    assert_eq!(
+        (app.switch.clone(), app.should_quit),
+        (Some(None), true),
+        "nothing to lose"
+    );
+
+    (app.switch, app.should_quit) = (None, false);
+    app.handle(alt(KeyCode::Char('t')));
+    type_text(&mut app, "x");
+    app.handle(alt(KeyCode::Char('o')));
+    assert_eq!(
+        question(&app),
+        "Unsaved files will be lost. Open another folder?"
+    );
+    press(&mut app, KeyCode::Char('n'), KeyModifiers::NONE);
+    assert!(app.modal.is_none() && !app.should_quit && app.switch.is_none());
+
+    app.claude.new_tab(Kind::Shell, None).unwrap();
+    app.handle(alt(KeyCode::Char('o')));
+    assert_eq!(
+        question(&app),
+        "Terminal will be closed, unsaved files will be lost. Open another folder?"
+    );
+    press(&mut app, KeyCode::Char('Y'), KeyModifiers::SHIFT);
+    assert_eq!(
+        (app.switch.clone(), app.should_quit),
+        (Some(None), true),
+        "Y is yes too"
+    );
+}
+
+#[test]
+fn ctrl_q_in_the_kalipso_window_with_other_tabs_asks_whether_to_quit_them_all() {
+    let (mut app, _) = app_in("quit-tabs");
+    let ctrl = KeyModifiers::CONTROL;
+    // Outside the window, Ctrl+Shift+W isn't a quit.
+    press(&mut app, KeyCode::Char('W'), ctrl | KeyModifiers::SHIFT);
+    assert!(app.modal.is_none() && !app.should_quit);
+
+    app.in_window = true;
+    app.window_pane = Some(7);
+    let record = session::window_file(&app.servers.config_path);
+    let root = app.root.clone();
+    let write = |unsaved: bool| {
+        let tabs = json!([
+            {"pane": 3, "root": "/x/tides", "unsaved": unsaved},
+            {"pane": 7, "root": root},
+            {"pane": 9, "cwd": "/x"},
+        ]);
+        fs::write(&record, json!([{"active": 1, "tabs": tabs}]).to_string()).unwrap();
+    };
+    write(false);
+    press(&mut app, KeyCode::Char('q'), ctrl);
+    assert_eq!(
+        listed(&app),
+        (
+            "Quit".to_owned(),
+            vec![
+                "Quit app-quit-tabs: this tab".to_owned(),
+                "Quit Kalipso: all 3 tabs, to reopen them next time".to_owned(),
+            ]
+        )
+    );
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    assert!(app.should_quit, "this tab only, with nothing to lose");
+
+    app.should_quit = false;
+    app.to_terminal.clear();
+    press(&mut app, KeyCode::Char('q'), ctrl);
+    press(&mut app, KeyCode::Down, KeyModifiers::NONE);
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    assert!(!app.should_quit, "the window closes them all");
+    assert!(
+        (app.to_terminal).ends_with(&theme::user_var("KALIPSO_DO", "quit 1")),
+        "{:?}",
+        app.to_terminal
+    );
+
+    write(true);
+    press(&mut app, KeyCode::Char('q'), ctrl);
+    press(&mut app, KeyCode::Down, KeyModifiers::NONE);
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    assert_eq!(
+        question(&app),
+        "Unsaved files in tides will be lost. Quit Kalipso?"
+    );
+    app.to_terminal.clear();
+    press(&mut app, KeyCode::Char('y'), KeyModifiers::NONE);
+    assert_eq!(app.to_terminal, theme::user_var("KALIPSO_DO", "quit 2"));
+}
+
+#[test]
+fn a_list_moves_by_rows_and_pages_filters_as_typed_and_enter_on_no_match_keeps_it() {
+    let (mut app, _) = app_in("pick-keys");
+    let items: Vec<String> = (0..25).map(|i| format!("item {i:02}")).collect();
+    app.modal = Some(Modal::pick("Pick", items, Then::OpenFile));
+    let mut step = |code| {
+        press(&mut app, code, KeyModifiers::NONE);
+        picked_index(&app)
+    };
+    assert_eq!(step(KeyCode::Up), 0, "it stops at the first");
+    assert_eq!(step(KeyCode::PageDown), 10);
+    assert_eq!(step(KeyCode::PageDown), 20);
+    assert_eq!(step(KeyCode::PageDown), 24, "and at the last");
+    assert_eq!(step(KeyCode::Down), 24);
+    assert_eq!(step(KeyCode::PageUp), 14);
+    assert_eq!(step(KeyCode::Up), 13);
+
+    let filter = |app: &App| match &app.modal {
+        Some(Modal::Pick { filter, shown, .. }) => (filter.clone(), shown.len()),
+        _ => panic!("no list is open"),
+    };
+    type_text(&mut app, "2");
+    assert_eq!(filter(&app), ("2".to_owned(), 7), "02, 12 and 20 to 24");
+    assert_eq!(picked_index(&app), 0, "from the best match");
+    press(&mut app, KeyCode::Char('x'), KeyModifiers::CONTROL);
+    press(&mut app, KeyCode::Char('x'), KeyModifiers::ALT);
+    assert_eq!(filter(&app).0, "2", "keys with Ctrl or Alt aren't typed");
+    press(&mut app, KeyCode::Backspace, KeyModifiers::NONE);
+    assert_eq!(filter(&app), (String::new(), 25));
+
+    type_text(&mut app, "zzz");
+    assert_eq!(filter(&app).1, 0);
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    assert!(app.modal.is_some(), "nothing to choose, so it stays");
+    assert!(app.editor.docs.is_empty());
+    press(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+    assert!(app.modal.is_none());
+}
+
+#[test]
+fn a_question_takes_only_y_or_n_and_a_wait_only_esc() {
+    let (mut app, _) = app_in("question-keys");
+    app.modal = Some(Modal::Confirm {
+        title: "Quit?".into(),
+        then: Then::Quit,
+    });
+    for code in [KeyCode::Enter, KeyCode::Char('x'), KeyCode::Down] {
+        press(&mut app, code, KeyModifiers::NONE);
+        assert!(app.modal.is_some(), "{code:?} doesn't answer");
+    }
+    press(&mut app, KeyCode::Char('N'), KeyModifiers::SHIFT);
+    assert!(app.modal.is_none() && !app.should_quit);
+
+    app.modal = Some(Modal::Wait("Working...".into()));
+    for code in [KeyCode::Enter, KeyCode::Char('y'), KeyCode::Char('q')] {
+        press(&mut app, code, KeyModifiers::NONE);
+        assert!(app.modal.is_some(), "{code:?} doesn't stop the wait");
+    }
+    press(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+    assert!(app.modal.is_none());
+}
+
+#[test]
+fn the_new_file_prompt_takes_a_paste_on_one_line_and_esc_or_an_empty_name_make_nothing() {
+    let (mut app, dir) = app_in("new-file-prompt");
+    type_text(&mut app, "n");
+    assert_eq!(prompt(&app), ("New file in /".to_owned(), String::new()));
+    app.handle(paste_event("notes\nfrom.txt"));
+    assert_eq!(
+        prompt(&app).1,
+        "notes from.txt",
+        "a paste stays on one line"
+    );
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    let made = dir.join("notes from.txt");
+    assert!(made.is_file());
+    assert_eq!(app.focus, Focus::Editor, "and it opens");
+    assert_eq!(app.editor.docs[0].path.as_deref(), Some(made.as_path()));
+
+    app.set_focus(Focus::Files);
+    type_text(&mut app, "n");
+    type_text(&mut app, "draft.txt");
+    press(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+    assert!(app.modal.is_none());
+    assert!(!dir.join("draft.txt").exists(), "Esc makes nothing");
+
+    type_text(&mut app, "n");
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    assert_eq!(app.message.as_deref(), Some("name is empty"));
+}
+
+#[test]
+fn the_new_folder_prompt_makes_nested_folders_in_the_selected_one_and_refuses_others() {
+    let (mut app, dir) = app_in("new-folder-prompt");
+    type_text(&mut app, "N");
+    assert_eq!(prompt(&app).0, "New folder in /");
+    type_text(&mut app, "docs/api");
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    assert!(dir.join("docs/api").is_dir());
+    assert_eq!(
+        app.files.rows[app.files.selected].path,
+        dir.join("docs/api"),
+        "the tree shows it"
+    );
+
+    type_text(&mut app, "N");
+    assert_eq!(
+        prompt(&app).0,
+        "New folder in docs/api/",
+        "in the selected one"
+    );
+    type_text(&mut app, "../x");
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    assert_eq!(
+        app.message.as_deref(),
+        Some("use a plain relative name, without .. or a leading /")
+    );
+    assert!(!dir.join("docs/x").exists());
+
+    press(&mut app, KeyCode::Home, KeyModifiers::NONE);
+    type_text(&mut app, "N");
+    assert_eq!(prompt(&app).0, "New folder in docs/");
+    type_text(&mut app, "api");
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    assert_eq!(app.message.as_deref(), Some("api already exists"));
+}
+
+#[test]
+fn renaming_to_the_same_name_does_nothing_and_into_a_new_folder_makes_it() {
+    let (mut app, dir) = app_in("rename-into");
+    fs::write(dir.join("a.txt"), "a").unwrap();
+    app.files.refresh();
+    type_text(&mut app, "r");
+    assert_eq!(
+        prompt(&app),
+        ("Rename a.txt to".to_owned(), "a.txt".to_owned())
+    );
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    assert!(app.modal.is_none());
+    assert_eq!(app.message, None, "not an error");
+    assert!(dir.join("a.txt").is_file());
+
+    type_text(&mut app, "r");
+    type_text(&mut app, "sub/b.txt");
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    assert_eq!(fs::read_to_string(dir.join("sub/b.txt")).unwrap(), "a");
+    assert!(!dir.join("a.txt").exists());
+    assert_eq!(
+        app.files.rows[app.files.selected].path,
+        dir.join("sub/b.txt")
+    );
+}
+
+#[test]
+fn deleting_asks_about_a_folder_s_contents_a_file_for_good_and_picked_rows() {
+    let (mut app, dir) = app_in("delete-kinds");
+    fs::create_dir(dir.join("sub")).unwrap();
+    fs::write(dir.join("sub/one.txt"), "").unwrap();
+    fs::write(dir.join("sub/two.txt"), "").unwrap();
+    fs::write(dir.join("a.txt"), "").unwrap();
+    fs::write(dir.join("b.txt"), "").unwrap();
+    app.files.refresh();
+
+    select_row(&mut app, "sub");
+    press(&mut app, KeyCode::Delete, KeyModifiers::NONE);
+    assert_eq!(
+        question(&app),
+        "Move folder sub and the 2 items inside to the Trash?"
+    );
+    press(&mut app, KeyCode::Char('n'), KeyModifiers::NONE);
+    assert!(dir.join("sub/one.txt").exists());
+
+    select_row(&mut app, "a.txt");
+    press(&mut app, KeyCode::Delete, KeyModifiers::SHIFT);
+    assert_eq!(question(&app), "Delete a.txt for good? It can't be undone.");
+    press(&mut app, KeyCode::Char('y'), KeyModifiers::NONE);
+    assert!(!dir.join("a.txt").exists());
+
+    select_row(&mut app, "sub");
+    press(&mut app, KeyCode::Char(' '), KeyModifiers::NONE);
+    select_row(&mut app, "b.txt");
+    press(&mut app, KeyCode::Char(' '), KeyModifiers::NONE);
+    press(&mut app, KeyCode::Delete, KeyModifiers::NONE);
+    assert_eq!(question(&app), "Move 2 items to the Trash?");
+    press(&mut app, KeyCode::Char('y'), KeyModifiers::NONE);
+    assert!(!dir.join("sub").exists() && !dir.join("b.txt").exists());
+}
+
+#[test]
+fn y_copies_a_relative_path_shift_y_an_absolute_one_and_picked_rows_one_per_line() {
+    let (mut app, dir) = app_in("copy-paths");
+    fs::write(dir.join("a.txt"), "").unwrap();
+    fs::write(dir.join("b.txt"), "").unwrap();
+    app.files.refresh();
+    select_row(&mut app, "a.txt");
+    type_text(&mut app, "y");
+    assert_eq!(app.clipboard, "a.txt");
+    assert_eq!(app.message.as_deref(), Some("Copied a.txt"));
+    type_text(&mut app, "Y");
+    let absolute = dir.join("a.txt").display().to_string();
+    assert_eq!(app.clipboard, absolute);
+    assert_eq!(app.message, Some(format!("Copied {absolute}")));
+
+    press(&mut app, KeyCode::Char('a'), KeyModifiers::CONTROL);
+    type_text(&mut app, "y");
+    assert_eq!(app.clipboard, "a.txt\nb.txt");
+    assert_eq!(app.message.as_deref(), Some("Copied a.txt b.txt"));
+}
+
+#[test]
+fn t_in_the_explorer_opens_a_terminal_in_the_folder_and_o_reveals_it_quietly() {
+    let (mut app, dir) = app_in("folder-terminal");
+    fs::create_dir(dir.join("sub")).unwrap();
+    app.files.refresh();
+    select_row(&mut app, "sub");
+    type_text(&mut app, "O");
+    assert!(app.modal.is_none() && app.message.is_none());
+    type_text(&mut app, "t");
+    assert_eq!(app.focus, Focus::Claude);
+    assert_eq!(app.claude.tabs.len(), 1);
+    assert_eq!(app.claude.active_kind(), Some(Kind::Shell));
+    wait_for_cwd(&app, &dir.join("sub"));
+
+    app.set_focus(Focus::Files);
+    assert!(!app.git_running);
+    type_text(&mut app, "R");
+    assert!(app.git_running, "R reads git's state again too");
+}
+
+#[test]
+fn ctrl_g_goes_to_a_line_and_says_when_that_isn_t_a_number() {
+    let (mut app, _) = app_editing("go-to-line", "one\ntwo\nthree\n");
+    let cursor = |app: &App| app.editor.docs[0].buf.cursor;
+    press(&mut app, KeyCode::Char('g'), KeyModifiers::CONTROL);
+    assert_eq!(prompt(&app), ("Go to line".to_owned(), String::new()));
+    type_text(&mut app, "3");
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    assert_eq!(cursor(&app), editor::Pos { line: 2, col: 0 });
+
+    press(&mut app, KeyCode::Char('g'), KeyModifiers::CONTROL);
+    type_text(&mut app, "x");
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    assert_eq!(app.message.as_deref(), Some("Not a line number: x"));
+    assert_eq!(cursor(&app).line, 2, "it stays");
+
+    press(&mut app, KeyCode::Char('g'), KeyModifiers::CONTROL);
+    type_text(&mut app, " 1 ");
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    assert_eq!(cursor(&app).line, 0, "spaces around it are fine");
+}
+
+#[test]
+fn ctrl_f_starts_from_the_selection_finds_the_next_match_and_says_when_there_is_none() {
+    let (mut app, _) = app_editing("find-prompt", "alpha beta\nbeta gamma\n");
+    let selection = |app: &App| app.editor.docs[0].buf.selection().map(|(start, _)| start);
+    press(&mut app, KeyCode::Char('f'), KeyModifiers::CONTROL);
+    assert_eq!(prompt(&app), ("Find".to_owned(), String::new()));
+    type_text(&mut app, "beta");
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    assert_eq!(app.editor.find_query, "beta");
+    assert_eq!(selection(&app), Some(editor::Pos { line: 0, col: 6 }));
+
+    press(&mut app, KeyCode::Char('f'), KeyModifiers::CONTROL);
+    assert_eq!(prompt(&app).1, "beta", "the selected text");
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    assert_eq!(
+        selection(&app),
+        Some(editor::Pos { line: 1, col: 0 }),
+        "the next one"
+    );
+
+    press(&mut app, KeyCode::Char('f'), KeyModifiers::CONTROL);
+    type_text(&mut app, "zeta");
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    assert_eq!(app.message.as_deref(), Some("Not found: zeta"));
+}
+
+#[test]
+fn saving_an_untitled_file_asks_its_name_and_refuses_one_taken_or_outside() {
+    let (mut app, dir) = app_in("save-as");
+    app.set_focus(Focus::Editor);
+    app.handle(alt(KeyCode::Char('t')));
+    type_text(&mut app, "hello");
+    press(&mut app, KeyCode::Char('s'), KeyModifiers::CONTROL);
+    assert_eq!(
+        prompt(&app),
+        ("Save as (relative to project)".to_owned(), String::new())
+    );
+    type_text(&mut app, "notes/new.txt");
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    let saved = dir.join("notes/new.txt");
+    assert_eq!(fs::read_to_string(&saved).unwrap(), "hello");
+    let doc = &app.editor.docs[0];
+    assert_eq!(doc.path.as_deref(), Some(saved.as_path()));
+    assert_eq!(doc.title(), "new.txt", "saved, so clean");
+
+    app.handle(alt(KeyCode::Char('t')));
+    type_text(&mut app, "x");
+    press(&mut app, KeyCode::Char('s'), KeyModifiers::CONTROL);
+    type_text(&mut app, "notes/new.txt");
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    assert_eq!(app.message.as_deref(), Some("notes/new.txt already exists"));
+    assert_eq!(fs::read_to_string(&saved).unwrap(), "hello");
+    assert_eq!(app.editor.docs[1].path, None);
+
+    press(&mut app, KeyCode::Char('s'), KeyModifiers::CONTROL);
+    type_text(&mut app, "../outside-save-as.txt");
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    assert_eq!(
+        app.message.as_deref(),
+        Some("use a plain relative name, without .. or a leading /")
+    );
+    assert!(!dir.parent().unwrap().join("outside-save-as.txt").exists());
+}
+
+#[test]
+fn saving_over_a_file_changed_on_disk_asks_first() {
+    let (mut app, dir) = app_editing("overwrite", "one\n");
+    let path = dir.join("a.rs");
+    type_text(&mut app, "x");
+    fs::write(&path, "changed on disk, and longer\n").unwrap();
+    press(&mut app, KeyCode::Char('s'), KeyModifiers::CONTROL);
+    assert_eq!(
+        question(&app),
+        "File changed on disk. Overwrite it with your version?"
+    );
+    press(&mut app, KeyCode::Char('n'), KeyModifiers::NONE);
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "changed on disk, and longer\n"
+    );
+
+    press(&mut app, KeyCode::Char('s'), KeyModifiers::CONTROL);
+    assert!(
+        matches!(app.modal, Some(Modal::Confirm { .. })),
+        "it asks again"
+    );
+    press(&mut app, KeyCode::Char('y'), KeyModifiers::NONE);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "xone\n");
+    assert!(!app.editor.docs[0].buf.is_dirty());
+}
+
+#[test]
+fn closing_a_changed_tab_and_saying_yes_discards_it_and_the_explorer_has_no_tabs_to_close() {
+    let (mut app, _) = app_in("discard");
+    app.set_focus(Focus::Editor);
+    app.handle(alt(KeyCode::Char('t')));
+    type_text(&mut app, "x");
+    app.handle(alt(KeyCode::Char('w')));
+    assert_eq!(question(&app), "Discard unsaved changes in this tab?");
+    press(&mut app, KeyCode::Char('y'), KeyModifiers::NONE);
+    assert!(app.editor.docs.is_empty());
+
+    app.set_focus(Focus::Files);
+    app.handle(alt(KeyCode::Char('t')));
+    app.handle(alt(KeyCode::Char('w')));
+    assert!(app.editor.docs.is_empty() && app.claude.tabs.is_empty());
+    assert!(app.modal.is_none());
+}
+
+#[test]
+fn alt_shift_keys_rename_only_file_tabs_duplicate_untitled_ones_and_skip_the_explorer() {
+    let (mut app, _) = app_in("alt-shift-tabs");
+    let alt_shift = |app: &mut App, c| press(app, KeyCode::Char(c), ALT_SHIFT);
+    app.set_focus(Focus::Editor);
+    alt_shift(&mut app, 'R');
+    assert!(app.modal.is_none() && app.message.is_none(), "no tab");
+
+    app.editor.open_view("a diff".into(), "+x\n");
+    alt_shift(&mut app, 'R');
+    assert_eq!(
+        app.message.as_deref(),
+        Some("Only a file's tab can be renamed")
+    );
+
+    app.editor.new_untitled();
+    type_text(&mut app, "draft");
+    alt_shift(&mut app, 'D');
+    assert_eq!((app.editor.docs.len(), app.editor.active), (3, 2));
+    assert_eq!(app.editor.docs[2].buf.text(), "draft", "a copy of its text");
+    assert_eq!(app.editor.docs[2].path, None, "untitled too");
+    assert_eq!(app.message, None);
+    alt_shift(&mut app, 'R');
+    assert_eq!(prompt(&app).0, "Save as (relative to project)");
+    press(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+
+    app.set_focus(Focus::Claude);
+    app.claude.new_menu();
+    alt_shift(&mut app, 'R');
+    assert_eq!(app.message.as_deref(), Some("Pick what the tab runs first"));
+
+    app.set_focus(Focus::Files);
+    for c in ['T', 'D', 'R'] {
+        alt_shift(&mut app, c);
+        assert!(
+            app.modal.is_none() && app.message.is_none(),
+            "Alt+Shift+{c}"
+        );
+    }
+    assert_eq!(app.editor.docs.len(), 3);
+}
+
+#[test]
+fn alt_page_keys_cycle_the_editor_s_tabs_and_alt_numbers_past_the_last_do_nothing() {
+    let (mut app, dir) = app_in("cycle-editor");
+    for name in ["a", "b", "c"] {
+        fs::write(dir.join(name), "").unwrap();
+        app.open_file(&dir.join(name));
+    }
+    assert_eq!((app.focus, app.editor.active), (Focus::Editor, 2));
+    let mut step = |code| {
+        app.handle(alt(code));
+        app.editor.active
+    };
+    assert_eq!(step(KeyCode::PageDown), 0, "round from the last");
+    assert_eq!(step(KeyCode::PageUp), 2, "and back");
+    assert_eq!(step(KeyCode::Char('1')), 0);
+    assert_eq!(step(KeyCode::Char('9')), 0, "no ninth tab");
+    assert_eq!(step(KeyCode::Char('3')), 2);
+}
+
+#[test]
+fn alt_shift_arrows_stop_at_the_narrowest_pane_and_skip_a_hidden_one() {
+    let (mut app, _) = app_in("border-min");
+    screen_text(&mut app);
+    assert_eq!(app.areas.files.width, 25, "140 × 0.18");
+    app.focus = Focus::Files;
+    for _ in 0..20 {
+        press(&mut app, KeyCode::Left, ALT_SHIFT);
+        screen_text(&mut app);
+    }
+    assert_eq!(app.areas.files.width, MIN_PANE_WIDTH);
+
+    press(&mut app, KeyCode::Char('b'), KeyModifiers::CONTROL);
+    assert!(app.hide_files);
+    assert_eq!(app.focus, Focus::Editor);
+    screen_text(&mut app);
+    let before = app.files_width;
+    press(&mut app, KeyCode::Left, ALT_SHIFT);
+    assert_eq!(app.files_width, before, "no border on that side to move");
+    assert!(app.hide_files, "and the Explorer stays hidden");
+}
+
+#[test]
+fn a_click_on_the_explorer_s_tabs_switches_them_and_the_wheel_leaves_the_focus() {
+    let (mut app, _) = app_in("left-tab-clicks");
+    let changes = find_on_screen(&mut app, "Changes");
+    assert_eq!(changes.1, 1, "the Explorer's top row");
+    click(&mut app, changes);
+    assert_eq!((app.focus, app.left), (Focus::Files, CHANGES));
+    // History doesn't fit beside them: the … that stands for it goes there.
+    let more = find_on_screen(&mut app, "…");
+    assert_eq!(more.1, 1, "after Changes");
+    click(&mut app, more);
+    assert_eq!(app.left, HISTORY);
+    assert!(app.history_running, "it reads the history");
+
+    app.set_focus(Focus::Editor);
+    mouse(&mut app, MouseEventKind::ScrollDown, (5, 10));
+    assert_eq!(
+        app.focus,
+        Focus::Editor,
+        "scrolling a pane doesn't focus it"
+    );
+}
+
+#[test]
+fn a_key_clears_the_message_releases_are_ignored_and_window_events_are_noted() {
+    let (mut app, _) = app_in("events");
+    app.message = Some("hi".into());
+    press(&mut app, KeyCode::Down, KeyModifiers::NONE);
+    assert_eq!(app.message, None);
+
+    let release = KeyEvent::new_with_kind(
+        KeyCode::Char('n'),
+        KeyModifiers::NONE,
+        KeyEventKind::Release,
+    );
+    app.handle(Event::Input(TermEvent::Key(release)));
+    assert!(app.modal.is_none(), "a release isn't a press");
+
+    app.needs_draw = false;
+    app.handle(Event::Input(TermEvent::Resize(80, 24)));
+    assert!(app.needs_draw);
+    app.needs_draw = false;
+    app.handle(Event::Frame);
+    assert!(app.needs_draw, "a video's new frame");
+
+    app.handle(Event::Input(TermEvent::FocusLost));
+    assert!(!app.window_focused);
+    app.handle(Event::Input(TermEvent::FocusGained));
+    assert!(app.window_focused);
+
+    app.needs_draw = false;
+    app.handle(Event::Branch(Some("main".into()), Some((1, 2))));
+    assert_eq!(app.branch.as_deref(), Some("main"));
+    assert_eq!(app.upstream, Some((1, 2)));
+    assert!(app.needs_draw);
+    app.needs_draw = false;
+    app.handle(Event::Branch(Some("main".into()), Some((1, 2))));
+    assert!(!app.needs_draw, "the same again draws nothing");
+}
+
+#[test]
+fn a_git_action_finishing_closes_the_wait_and_says_how_it_went() {
+    let (mut app, _) = app_in("git-done");
+    app.modal = Some(Modal::Wait("Committing...".into()));
+    app.handle(Event::GitDone(Ok("Made 1 commit.".into())));
+    assert!(app.modal.is_none());
+    assert_eq!(app.message.as_deref(), Some("Made 1 commit."));
+    assert!(app.git_running, "git's state is read again");
+
+    app.modal = Some(Modal::Confirm {
+        title: "Another question".into(),
+        then: Then::Quit,
+    });
+    app.handle(Event::GitDone(Err("merge conflict".into())));
+    assert_eq!(question(&app), "Another question", "another popup stays");
+    assert_eq!(app.message.as_deref(), Some("merge conflict"));
+}
+
+#[test]
+fn claude_s_commits_and_pull_request_show_first_and_wait_for_other_popups() {
+    let (mut app, _) = app_in("plans");
+    let plan = |count: usize| changes::Plan {
+        commits: (0..count)
+            .map(|i| changes::Commit {
+                message: format!("feat: part {i}"),
+                files: vec![format!("{i}.txt")],
+            })
+            .collect(),
+        left_out: Vec::new(),
+    };
+    app.modal = Some(Modal::Wait("Claude is writing the commits...".into()));
+    app.handle(Event::CommitPlan(Err("Claude isn't installed".into())));
+    assert!(app.modal.is_none());
+    assert_eq!(app.message.as_deref(), Some("Claude isn't installed"));
+
+    app.modal = Some(Modal::Confirm {
+        title: "Busy".into(),
+        then: Then::Quit,
+    });
+    app.handle(Event::CommitPlan(Ok(plan(2))));
+    assert_eq!(question(&app), "Busy");
+    assert_eq!(
+        app.message.as_deref(),
+        Some("Claude's commits came while a popup was open. Press c again.")
+    );
+    assert!(app.editor.docs.is_empty());
+
+    app.modal = None;
+    app.handle(Event::CommitPlan(Ok(plan(2))));
+    assert_eq!(question(&app), "Make these 2 commits?");
+    assert_eq!(app.focus, Focus::Editor);
+    let doc = &app.editor.docs[app.editor.active];
+    assert_eq!(doc.title(), "commits to make");
+    assert_eq!(doc.buf.text(), plan(2).preview());
+    press(&mut app, KeyCode::Char('n'), KeyModifiers::NONE);
+
+    let draft = || changes::PrDraft {
+        base: "main".into(),
+        head: "feat".into(),
+        title: "Add parts".into(),
+        body: "Two parts.".into(),
+    };
+    app.handle(Event::PrDraft(Ok(draft())));
+    assert_eq!(
+        question(&app),
+        "Push feat and open this pull request into main?"
+    );
+    let doc = &app.editor.docs[app.editor.active];
+    assert_eq!(doc.title(), "pull request");
+    assert_eq!(doc.buf.text(), draft().preview());
+    app.handle(Event::PrDraft(Ok(draft())));
+    assert_eq!(
+        app.message.as_deref(),
+        Some("The pull request came while a popup was open. Press P again.")
+    );
+    press(&mut app, KeyCode::Char('n'), KeyModifiers::NONE);
+    app.handle(Event::PrDraft(Err("gh isn't logged in".into())));
+    assert_eq!(app.message.as_deref(), Some("gh isn't logged in"));
+}
+
+#[test]
+fn clones_that_finish_behind_a_popup_and_comparisons_that_fail_or_come_late_are_reported() {
+    let (mut app, dir) = app_in("late-results");
+    app.modal = Some(Modal::Confirm {
+        title: "Busy".into(),
+        then: Then::Quit,
+    });
+    let cloned = dir.join("lib");
+    app.handle(Event::Cloned(Ok(cloned.clone())));
+    assert_eq!(
+        app.message,
+        Some(format!("Cloned into {}", welcome::tilde(&cloned, &home())))
+    );
+    assert_eq!(app.switch, None, "not opened over the popup");
+    app.modal = None;
+    app.handle(Event::Cloned(Err("no such repository".into())));
+    assert_eq!(app.message.as_deref(), Some("no such repository"));
+
+    let comparison = || git::Comparison {
+        base: "main".into(),
+        head: "side".into(),
+        commits: Vec::new(),
+        files: Vec::new(),
+        counts: HashMap::new(),
+    };
+    app.message = None;
+    let compared = |comparison| Event::Compared {
+        base: "main".into(),
+        head: "side".into(),
+        comparison,
+    };
+    app.handle(compared(Some(comparison())));
+    assert!(app.compare.is_none(), "nobody asked for it");
+    app.compare_pending = Some(("main".into(), "side".into()));
+    app.handle(compared(None));
+    assert_eq!(
+        app.message.as_deref(),
+        Some("Can't compare side with main.")
+    );
+    assert!(app.compare_pending.is_none());
+    app.compare_pending = Some(("main".into(), "side".into()));
+    app.handle(compared(Some(comparison())));
+    assert!(app.compare.is_some());
+}
+
+#[test]
+fn the_changes_tab_says_what_each_action_needs_first() {
+    let (mut app, _) = app_in("changes-needs");
+    app.left = CHANGES;
+    let key = |app: &mut App, c| {
+        press(app, KeyCode::Char(c), KeyModifiers::NONE);
+        app.message.clone()
+    };
+    assert_eq!(key(&mut app, 'c').as_deref(), Some("Nothing to commit."));
+    assert_eq!(
+        key(&mut app, 'P').as_deref(),
+        Some("Check out a branch first.")
+    );
+    app.branch = Some("main".into());
+    assert_eq!(
+        key(&mut app, 'P').as_deref(),
+        Some("There's no other branch to open a pull request into.")
+    );
+    assert_eq!(
+        key(&mut app, 'p').as_deref(),
+        Some("Choose a commit to cherry-pick.")
+    );
+    assert_eq!(
+        key(&mut app, 'g').as_deref(),
+        Some("Compare branches with b, then choose a file to take.")
+    );
+    assert_eq!(key(&mut app, 'b'), None);
+    assert!(app.modal.is_none(), "no branches to compare outside git");
+    key(&mut app, 'r');
+    assert!(app.claude.tabs.is_empty(), "nothing to review outside git");
+
+    app.compare = Some(git::Comparison {
+        base: "main".into(),
+        head: "side".into(),
+        commits: Vec::new(),
+        files: Vec::new(),
+        counts: HashMap::new(),
+    });
+    assert_eq!(
+        key(&mut app, 'c').as_deref(),
+        Some("Commits are made from uncommitted changes. Esc goes back to them.")
+    );
+    press(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+    assert!(app.compare.is_none(), "Esc stops comparing");
+}
+
+#[test]
+fn the_git_tabs_say_when_there_is_nothing_to_show() {
+    let (mut app, _) = app_in("empty-git-tabs");
+    app.files_width = 0.3;
+    app.left = CHANGES;
+    let screen = screen_text(&mut app);
+    assert!(screen.contains("Not a git repository."), "{screen}");
+    assert!(!screen.contains("c Commit"), "no buttons outside git");
+
+    app.repo = true;
+    let screen = screen_text(&mut app);
+    for text in [
+        "✓ Working tree clean",
+        "c Commit  P PR  r Review  b Compare",
+        "b compares branches.",
+    ] {
+        assert!(screen.contains(text), "{text}: {screen}");
+    }
+
+    app.left = HISTORY;
+    assert!(screen_text(&mut app).contains("No commits yet."));
+    app.history_running = true;
+    assert!(screen_text(&mut app).contains("Reading history..."));
+    app.history_all = false;
+    app.branch = Some("main".into());
+    assert!(screen_text(&mut app).contains(" Only main  (a shows all)"));
+}
+
+#[test]
+fn each_explorer_tab_has_its_own_buttons() {
+    let (mut app, _) = app_in("tab-buttons");
+    app.files_width = 0.6;
+    app.hide_claude = true;
+    let shows = |app: &mut App, row: &str| {
+        let screen = screen_text(app);
+        assert!(screen.contains(row), "{row}: {screen}");
+    };
+    shows(
+        &mut app,
+        "n File  N Folder  F2 Rename  Del Delete  R Refresh",
+    );
+    app.repo = true;
+    app.left = HISTORY;
+    shows(
+        &mut app,
+        "c Checkout  b Branch  t Tag  p Pick  v Revert  x Reset  r Review  / Find  a All",
+    );
+    app.left = CHANGES;
+    app.compare = Some(git::Comparison {
+        base: "main".into(),
+        head: "side".into(),
+        commits: Vec::new(),
+        files: Vec::new(),
+        counts: HashMap::new(),
+    });
+    shows(
+        &mut app,
+        "p Cherry-pick  g Take file  P PR  r Review  b Compare  Esc Back",
+    );
+    shows(&mut app, "side → main");
+}
+
+#[test]
+fn the_history_tab_s_keys_ask_about_the_selected_commit_and_find_others() {
+    let (mut app, _) = app_in("history-prompts");
+    app.left = HISTORY;
+    app.branch = Some("main".into());
+    let merge = git::Commit {
+        hash: "a".repeat(40),
+        short: "aaaaaaa".into(),
+        parents: vec!["b".repeat(40), "c".repeat(40)],
+        refs: vec![
+            Ref::Head(Some("main".into())),
+            Ref::Branch("topic".into()),
+            Ref::Remote("origin/main".into()),
+        ],
+        subject: "merge".into(),
+        ..git::Commit::default()
+    };
+    let fix = git::Commit {
+        hash: "d".repeat(40),
+        short: "ddddddd".into(),
+        parents: vec!["e".repeat(40)],
+        author: "Grace".into(),
+        subject: "Fix the parser".into(),
+        ..git::Commit::default()
+    };
+    app.handle(Event::History(Some(vec![merge, fix])));
+    let key = |app: &mut App, c| press(app, KeyCode::Char(c), KeyModifiers::NONE);
+
+    key(&mut app, 'v');
+    assert!(matches!(
+        &app.modal,
+        Some(Modal::Confirm { title, then: Then::Revert { merge: true, .. } })
+            if title == "Revert aaaaaaa on main? A new commit undoes it."
+    ));
+    key(&mut app, 'n');
+    key(&mut app, 'x');
+    assert_eq!(
+        listed(&app),
+        (
+            "Reset main to aaaaaaa".to_owned(),
+            RESETS.map(str::to_owned).to_vec()
+        )
+    );
+    press(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+    key(&mut app, 'b');
+    assert_eq!(prompt(&app).0, "New branch at aaaaaaa");
+    press(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+    key(&mut app, 't');
+    assert_eq!(prompt(&app).0, "Tag aaaaaaa as");
+    press(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+    key(&mut app, 'c');
+    assert_eq!(
+        listed(&app),
+        (
+            "Check out aaaaaaa".to_owned(),
+            ["main", "topic", "origin/main (track)", "aaaaaaa (detached)"]
+                .map(str::to_owned)
+                .to_vec()
+        )
+    );
+    press(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+    key(&mut app, 'y');
+    assert_eq!(app.clipboard, "a".repeat(40));
+    assert_eq!(app.message, Some(format!("Copied {}.", "a".repeat(40))));
+
+    key(&mut app, 'n');
+    assert_eq!(app.history.selected, 0, "nothing to find yet");
+    key(&mut app, '/');
+    assert_eq!(prompt(&app), ("Find a commit".to_owned(), String::new()));
+    type_text(&mut app, "PARSER");
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    assert_eq!(app.history.selected, 1, "case doesn't matter");
+    key(&mut app, 'n');
+    assert_eq!(app.history.selected, 1, "round to itself, the only one");
+    key(&mut app, '/');
+    assert_eq!(prompt(&app).1, "PARSER", "what was looked for last");
+    type_text(&mut app, "zzz");
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    assert_eq!(app.message.as_deref(), Some("No commit has zzz."));
+    assert_eq!(app.history.selected, 1);
+    key(&mut app, '/');
+    type_text(&mut app, "MAIN");
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    assert_eq!(
+        app.history.selected, 0,
+        "a branch's name, found round the end"
+    );
+}
+
+#[test]
+fn the_footer_draws_exactly_what_fits_and_a_message_takes_the_last_buttons_room() {
+    let (mut app, _) = app_in("footer-exact");
+    let version = version_tag();
+    let all = 88 + version.chars().count() as u16;
+    assert_eq!(FOOTER_BUTTONS.chars().count(), 88);
+    assert_eq!(
+        footer_text(&mut app, all, 3),
+        format!("{FOOTER_BUTTONS}{version}")
+    );
+    assert_eq!(app.footer.len(), 11, "ten buttons and the version");
+
+    let but_stats: String = FOOTER_BUTTONS.chars().take(79).collect();
+    assert_eq!(
+        footer_text(&mut app, all - 1, 3),
+        format!("{but_stats}        {version}"),
+        "a column short, Stats goes"
+    );
+    app.message = Some("Saved.".into());
+    assert_eq!(
+        footer_text(&mut app, all, 3),
+        format!("{but_stats} Saved.  {version}"),
+        "the message needs Stats' room"
+    );
+    app.message = None;
+    let narrow = footer_text(&mut app, 20, 1);
+    assert_eq!(
+        narrow,
+        format!("{}{version}", " ".repeat(20 - version.chars().count())),
+        "only the version fits, and one row is all footer"
+    );
+    assert_eq!(app.footer.len(), 1);
+}
+
+#[test]
+fn the_footer_shows_a_clean_branch_whose_click_opens_git_with_its_button_lit() {
+    let (mut app, _) = app_in("footer-branch");
+    app.repo = true;
+    app.branch = Some("main".into());
+    let footer = footer_text(&mut app, 140, 40);
+    let info = format!(" ⎇ main  ✓ clean{}", version_tag());
+    assert!(footer.ends_with(&info), "{footer}");
+    let branch = find_on_screen(&mut app, "⎇ main");
+    assert_eq!(branch.1, 39);
+    click(&mut app, branch);
+    assert_eq!(popover_open(&app), Some(Popover::Git));
+    assert_eq!(listed(&app).0, "⎇ main · 0 changed");
+    // The same size as it opened at, where it sits above the footer.
+    let buffer = render(&mut app, 140, 40);
+    let footer = row_text(&buffer, 39);
+    let style = |text: &str| {
+        let column = footer[..footer.find(text).unwrap()].chars().count() as u16;
+        buffer[(column, 39)].style()
+    };
+    assert_eq!(
+        style(" Git ▴").fg,
+        Some(Color::Black),
+        "the open popover's button"
+    );
+    assert_eq!(style(" Theme ▴").fg, Some(Color::Reset));
+}
+
+#[test]
+fn the_footer_shows_the_compare_keys_while_the_changes_tab_compares_branches() {
+    let (mut app, _) = app_in("compare-hints");
+    app.left = CHANGES;
+    app.compare = Some(git::Comparison {
+        base: "main".into(),
+        head: "side".into(),
+        commits: Vec::new(),
+        files: Vec::new(),
+        counts: HashMap::new(),
+    });
+    let footer = footer_text(&mut app, 220, 30);
+    assert!(
+        footer.starts_with(&format!("{FOOTER_BUTTONS} {}", files::COMPARE_HINTS)),
+        "{footer}"
+    );
+    app.focus = Focus::Editor;
+    assert!(
+        !footer_text(&mut app, 220, 30).contains("Enter show"),
+        "only in that tab"
+    );
+}
+
+#[test]
+fn the_footer_s_search_and_find_run_in_the_editor_by_their_buttons() {
+    let (mut app, _) = app_in("footer-search");
+    let search = find_on_screen(&mut app, " Search ");
+    click(&mut app, search);
+    assert_eq!(app.focus, Focus::Editor);
+    assert_eq!(prompt(&app), ("Search project".to_owned(), String::new()));
+    let button = app.anchor.expect("by its button");
+    assert_eq!((button.x, button.y), search);
+    screen_text(&mut app);
+    assert_eq!(app.modal_area.bottom(), search.1, "right above it");
+    press(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+
+    let find = find_on_screen(&mut app, " Find ");
+    click(&mut app, find);
+    assert!(app.modal.is_none());
+    assert_eq!(
+        app.message.as_deref(),
+        Some("No files found in this project.")
+    );
+}
+
+#[test]
+fn a_click_outside_a_centered_list_keeps_it_and_the_wheel_moves_a_popover_s_selection() {
+    let (mut app, _) = app_in("list-mouse");
+    press(&mut app, KeyCode::F(1), KeyModifiers::NONE);
+    type_text(&mut app, "zoom");
+    screen_text(&mut app);
+    click(&mut app, (0, 0));
+    assert!(
+        matches!(&app.modal, Some(Modal::Pick { filter, .. }) if filter == "zoom"),
+        "what was typed stays"
+    );
+    press(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+
+    app.run_command(commands::popover_command(Popover::Layout));
+    screen_text(&mut app);
+    let inside = (app.modal_area.x + 2, app.modal_area.y + 2);
+    let mut wheel = |kind, at| {
+        mouse(&mut app, kind, at);
+        picked_index(&app)
+    };
+    assert_eq!(wheel(MouseEventKind::ScrollDown, inside), 1);
+    assert_eq!(wheel(MouseEventKind::ScrollUp, inside), 0);
+    assert_eq!(wheel(MouseEventKind::ScrollUp, inside), 0, "the first");
+    assert_eq!(
+        wheel(MouseEventKind::ScrollDown, (0, 0)),
+        0,
+        "not outside it"
+    );
+}
+
+#[test]
+fn the_layout_popover_s_rows_and_its_show_settings_that_keep_it_open() {
+    let (mut app, _) = app_in("layout-rows");
+    app.open_popover(Popover::Layout);
+    let (title, items) = listed(&app);
+    assert_eq!(title, "Layout");
+    assert_eq!(
+        items,
+        [
+            "Next tab, on into the next pane  Alt+→",
+            "Previous tab, back into the previous pane  Alt+←",
+            "Zoom the focused pane  Alt+Z",
+            "Terminal pane: split in two, one tab above the other  Alt+-",
+            "Show the Explorer  Ctrl+B",
+            SHOW_TERMINAL,
+            "Layout: default",
+            "Layout: wide editor",
+            "Layout: wide terminal",
+            "Layout: editor and terminal, half each",
+            SHOW_HIDDEN,
+            SHOW_QUOTES,
+        ]
+    );
+    let explorer = "Show the Explorer  Ctrl+B";
+    assert_eq!(app.is_set(explorer), Some(true));
+    assert_eq!(app.is_set("Zoom the focused pane  Alt+Z"), Some(false));
+    choose_listed(&mut app, explorer);
+    assert!(app.hide_files);
+    assert_eq!(app.focus, Focus::Editor, "off the hidden pane");
+    assert_eq!(app.is_set(explorer), Some(false));
+    assert!(app.modal.is_some(), "a setting keeps it open");
+    choose_listed(&mut app, explorer);
+    assert!(!app.hide_files);
+    choose_listed(&mut app, SHOW_TERMINAL);
+    assert!(app.hide_claude);
+    assert_eq!(app.is_set(SHOW_TERMINAL), Some(false));
+    app.zoom = true;
+    assert_eq!(app.is_set("Zoom the focused pane  Alt+Z"), Some(true));
+    assert_eq!(
+        app.is_set("Layout: default"),
+        Some(false),
+        "no layout while zoomed"
+    );
+}
+
+#[test]
+fn a_layout_s_widths_are_saved_on_the_next_tick() {
+    let (mut app, _) = app_in("layout-save");
+    app.apply_setting("Layout: wide terminal");
+    assert_eq!((app.files_width, app.claude_width), (0.15, 0.6));
+    assert!(app.servers.config["panes"].is_null(), "not yet");
+    app.handle(Event::Tick);
+    assert_eq!(saved_widths(&app.servers.config), (0.15, 0.6));
+    let on_disk: Value =
+        serde_json::from_str(&fs::read_to_string(&app.servers.config_path).unwrap()).unwrap();
+    assert_eq!(saved_widths(&on_disk), (0.15, 0.6));
+
+    app.apply_setting("Layout: editor and terminal, half each");
+    assert!(app.hide_files && !app.hide_claude);
+    assert_eq!(
+        (app.files_width, app.claude_width),
+        (0.15, 0.5),
+        "the Explorer keeps its width for when it's back"
+    );
+    assert_eq!(
+        app.is_set("Layout: editor and terminal, half each"),
+        Some(true)
+    );
+    assert_eq!(app.is_set("Layout: wide terminal"), Some(false));
+}
+
+#[test]
+fn right_click_menus_are_titled_by_what_they_act_on() {
+    let (mut app, dir) = app_in("menus");
+    app.open_popover(Popover::Files);
+    let (title, items) = listed(&app);
+    assert_eq!(title, "app-menus/", "nothing selected: the project");
+    let rows: Vec<String> = [
+        "Files: new file",
+        "Files: new folder",
+        "Files: open the folder in the file manager",
+        "Files: open a terminal in the folder",
+        "Files: paste",
+        "Files: collapse all folders",
+    ]
+    .into_iter()
+    .map(|name| file_menu_row(commands::named(name).unwrap()))
+    .collect();
+    assert_eq!(items, rows);
+
+    fs::write(dir.join("a.txt"), "").unwrap();
+    fs::write(dir.join("b.txt"), "").unwrap();
+    app.modal = None;
+    app.files.refresh();
+    select_row(&mut app, "b.txt");
+    app.open_popover(Popover::Files);
+    assert_eq!(listed(&app).0, "b.txt");
+    app.modal = None;
+    press(&mut app, KeyCode::Char('a'), KeyModifiers::CONTROL);
+    app.open_popover(Popover::Files);
+    let (title, items) = listed(&app);
+    assert_eq!(title, "2 selected");
+    assert_eq!(items.len(), FILE_MENU.len());
+
+    app.focus = Focus::Editor;
+    app.open_popover(Popover::Tab);
+    assert_eq!(
+        listed(&app),
+        (
+            "2 Editor tab".to_owned(),
+            [
+                "New tab  Alt+T",
+                "Reopen the tab closed last  Alt+Shift+T",
+                "Duplicate  Alt+Shift+D",
+                "Rename  Alt+Shift+R",
+                "Close  Alt+W",
+            ]
+            .map(str::to_owned)
+            .to_vec()
+        )
+    );
+    app.focus = Focus::Claude;
+    app.open_popover(Popover::Tab);
+    assert_eq!(listed(&app).0, "3 Terminal tab");
+    app.open_popover(Popover::ProjectTab);
+    assert_eq!(listed(&app).0, "Project tab", "no tab clicked");
+}
+
+#[test]
+fn search_results_are_counted_in_their_title_and_wait_for_an_open_popup() {
+    let (mut app, _) = app_in("search-results");
+    let hit = |path: &str, line, text: &str| search::SearchHit {
+        path: path.into(),
+        line,
+        text: text.into(),
+    };
+    let done = |hits, more| Event::SearchDone {
+        query: "x".into(),
+        hits,
+        more,
+    };
+    app.handle(done(
+        vec![hit("src/a.rs", 3, "  let x = 1;  "), hit("b.rs", 1, "x\ty")],
+        false,
+    ));
+    assert_eq!(
+        listed(&app),
+        (
+            "2 matches for x".to_owned(),
+            vec![
+                "src/a.rs:3: let x = 1;".to_owned(),
+                "b.rs:1: x y".to_owned()
+            ]
+        ),
+        "trimmed, and tabs as spaces"
+    );
+    app.modal = None;
+    app.handle(done(vec![hit("a.rs", 1, "x")], true));
+    assert_eq!(listed(&app).0, "First 1 matches for x", "there are more");
+
+    app.modal = Some(Modal::Confirm {
+        title: "Busy".into(),
+        then: Then::Quit,
+    });
+    app.message = Some("Searching for x...".into());
+    app.handle(done(vec![hit("a.rs", 1, "x")], false));
+    assert_eq!(question(&app), "Busy", "the results don't replace it");
+    assert_eq!(app.message, None);
+
+    app.modal = None;
+    app.handle(done(Vec::new(), false));
+    assert_eq!(app.message.as_deref(), Some("No matches for x."));
+    app.finish(Then::OpenMatch("x".into()), "garbage".into());
+    assert_eq!(app.message.as_deref(), Some("That match can't be opened"));
+}
+
+#[test]
+fn alt_f_starts_from_the_selection_or_the_last_search_and_ignores_a_blank_one() {
+    let (mut app, _) = app_editing("search-prefill", "find needle here\n");
+    let buf = &mut app.editor.docs[0].buf;
+    buf.set_cursor(editor::Pos { line: 0, col: 5 }, false);
+    buf.set_cursor(editor::Pos { line: 0, col: 11 }, true);
+    app.handle(alt(KeyCode::Char('f')));
+    assert_eq!(
+        prompt(&app),
+        ("Search project".to_owned(), "needle".to_owned())
+    );
+    press(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+
+    app.editor.docs[0]
+        .buf
+        .set_cursor(editor::Pos { line: 0, col: 0 }, false);
+    app.handle(alt(KeyCode::Char('f')));
+    assert_eq!(prompt(&app).1, "", "nothing searched yet");
+    type_text(&mut app, "   ");
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    assert_eq!(app.message, None, "a blank search doesn't run");
+    assert_eq!(app.last_search, "");
+
+    app.handle(alt(KeyCode::Char('f')));
+    type_text(&mut app, "abc");
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    assert_eq!(app.message.as_deref(), Some("Searching for abc..."));
+    app.handle(alt(KeyCode::Char('f')));
+    assert_eq!(prompt(&app).1, "abc", "the last search");
+}
+
+#[test]
+fn a_paste_goes_to_the_editor_a_list_s_filter_and_nowhere_in_a_question() {
+    let (mut app, _) = app_editing("paste-routes", "");
+    app.handle(paste_event("a\r\nb"));
+    assert_eq!(
+        app.editor.docs[0].buf.text(),
+        "a\nb",
+        "Windows line ends too"
+    );
+
+    app.modal = Some(Modal::pick(
+        "Pick",
+        vec!["alpha".into(), "beta".into()],
+        Then::OpenFile,
+    ));
+    press(&mut app, KeyCode::Down, KeyModifiers::NONE);
+    app.handle(paste_event("bet"));
+    assert!(matches!(
+        &app.modal,
+        Some(Modal::Pick { filter, shown, selected: 0, .. }) if filter == "bet" && shown == &[1]
+    ));
+
+    app.modal = Some(Modal::Confirm {
+        title: "Quit?".into(),
+        then: Then::Quit,
+    });
+    app.handle(paste_event("y"));
+    assert!(
+        app.modal.is_some() && !app.should_quit,
+        "a paste isn't a yes"
+    );
+
+    app.modal = None;
+    app.set_focus(Focus::Files);
+    app.handle(paste_event("hello"));
+    assert!(app.modal.is_none() && app.message.is_none());
+    assert_eq!(
+        app.editor.docs[0].buf.text(),
+        "a\nb",
+        "nothing copied to paste"
+    );
+}
+
+#[test]
+fn ctrl_k_s_popover_takes_a_paste_refuses_an_empty_or_stale_question_and_a_click_outside_closes_it()
+{
+    let (mut app, _) = app_editing("ask-edges", "one\ntwo\n");
+    press(&mut app, KeyCode::Char('k'), KeyModifiers::CONTROL);
+    app.handle(paste_event("a\nb"));
+    assert_eq!(app.ask.as_ref().unwrap().input.text(), "a b");
+    press(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+
+    press(&mut app, KeyCode::Char('k'), KeyModifiers::CONTROL);
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    let ask = app.ask.as_ref().expect("still open");
+    assert!(ask.busy.is_none() && ask.turns.is_empty(), "nothing asked");
+
+    type_text(&mut app, "why");
+    app.editor.docs[0].buf.insert("z");
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    assert!(app.ask.is_none());
+    assert_eq!(
+        app.message.as_deref(),
+        Some("The file changed. Press Ctrl+K to ask again.")
+    );
+
+    press(&mut app, KeyCode::Char('k'), KeyModifiers::CONTROL);
+    screen_text(&mut app);
+    click(&mut app, (2, 5));
+    assert!(app.ask.is_none(), "a click elsewhere puts it away");
+    assert_eq!(app.focus, Focus::Files, "and does what it does");
+}
+
+#[test]
+fn alt_k_says_to_save_an_untitled_file_first_even_from_ctrl_k() {
+    let (mut app, _) = app_in("mention-untitled");
+    app.set_focus(Focus::Editor);
+    app.handle(alt(KeyCode::Char('t')));
+    type_text(&mut app, "x");
+    app.handle(alt(KeyCode::Char('k')));
+    assert_eq!(
+        app.message.as_deref(),
+        Some("Save this file first, so Claude can read it.")
+    );
+    press(&mut app, KeyCode::Char('k'), KeyModifiers::CONTROL);
+    assert_eq!(app.ask.as_ref().unwrap().place, "untitled ●:1");
+    app.handle(alt(KeyCode::Char('k')));
+    assert!(app.ask.is_none(), "Alt+K hands it on");
+    assert_eq!(
+        app.message.as_deref(),
+        Some("Save this file first, so Claude can read it.")
+    );
+    assert!(app.claude.tabs.is_empty(), "no tab for it");
+}
+
+#[test]
+fn alt_k_mentions_the_file_and_its_lines_or_the_explorer_s_folder_in_claude_s_prompt() {
+    let (mut app, dir, events) = app_with_events("mentions");
+    fs::create_dir(dir.join("sub")).unwrap();
+    fs::write(dir.join("a.rs"), "fn a() {}\nfn b() {}\n").unwrap();
+    app.files.refresh();
+    app.open_file(&dir.join("a.rs"));
+    app.handle(alt(KeyCode::Char('k')));
+    assert_eq!(app.focus, Focus::Claude);
+    assert_eq!(app.claude.tabs.len(), 1, "Claude Code starts for it");
+    pump(&mut app, &events, |app| terminal_shows(app, "@a.rs "));
+
+    app.set_focus(Focus::Editor);
+    press(&mut app, KeyCode::Down, KeyModifiers::NONE);
+    press(&mut app, KeyCode::End, KeyModifiers::SHIFT);
+    app.handle(alt(KeyCode::Char('k')));
+    pump(&mut app, &events, |app| terminal_shows(app, "@a.rs#L2 "));
+
+    app.set_focus(Focus::Files);
+    select_row(&mut app, "sub");
+    app.handle(alt(KeyCode::Char('k')));
+    assert_eq!(app.claude.tabs.len(), 1, "into the same tab");
+    pump(&mut app, &events, |app| terminal_shows(app, "@sub/ "));
+}
+
+#[test]
+fn dropped_folders_don_t_open_in_the_editor_and_a_shell_gets_paths_from_its_folder() {
+    let (mut app, dir, events) = app_with_events("drop-places");
+    fs::create_dir(dir.join("src")).unwrap();
+    fs::write(dir.join("src/inner.txt"), "").unwrap();
+    let outside = crate::test_support::dir("app-drop-places-outside");
+    fs::create_dir(outside.join("pics")).unwrap();
+    app.files.refresh();
+    app.handle(Event::Input(TermEvent::FocusLost));
+    let drop = |app: &mut App, path: &Path| app.handle(paste_event(&path.display().to_string()));
+
+    app.set_focus(Focus::Editor);
+    drop(&mut app, &outside.join("pics"));
+    assert!(app.editor.docs.is_empty());
+    assert_eq!(
+        app.message.as_deref(),
+        Some("Folders don't open in the Editor")
+    );
+
+    app.set_focus(Focus::Files);
+    select_row(&mut app, "src");
+    drop(&mut app, &dir.join("src/inner.txt"));
+    assert_eq!(app.message.as_deref(), Some("Already there"));
+    drop(&mut app, &dir.join("src"));
+    assert_eq!(
+        app.message.as_deref(),
+        Some("Already there"),
+        "not into itself"
+    );
+    assert!(app.modal.is_none());
+
+    app.claude.new_shell_in(&dir).unwrap();
+    app.set_focus(Focus::Claude);
+    wait_for_cwd(&app, &dir);
+    drop(&mut app, &dir.join("src/inner.txt"));
+    pump(&mut app, &events, |app| {
+        terminal_shows(app, "src/inner.txt ")
+    });
+    assert!(
+        !terminal_shows(&app, "@src"),
+        "a shell gets the path, not a mention"
+    );
+}
+
+/// Calls Claude's IDE tool `tool` the way Claude does, and returns the app's reply.
+fn call_ide_tool(
+    app: &mut App,
+    events: &mpsc::Receiver<Event>,
+    claude: &mut std::net::TcpStream,
+    id: u64,
+    tool: &str,
+    arguments: Value,
+) -> Value {
+    let params = json!({"name": tool, "arguments": arguments});
+    let call = json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": params});
+    ide::tests::send(claude, call);
+    app.handle(events.recv_timeout(Duration::from_secs(5)).unwrap());
+    loop {
+        let reply = ide::tests::receive(claude);
+        if reply["id"] == id {
+            return reply;
+        }
+    }
+}
+
+/// The JSON a tool result holds as its text.
+fn result_json(reply: &Value) -> Value {
+    serde_json::from_str(reply["result"]["content"][0]["text"].as_str().unwrap()).unwrap()
+}
+
+#[test]
+fn claude_s_ide_tools_see_the_open_files_their_selection_and_problems_and_save_them() {
+    let (mut app, dir) = app_in("ide-tools");
+    let (a, b) = (dir.join("a.txt"), dir.join("b.txt"));
+    fs::write(&a, "one\ntwo\n").unwrap();
+    fs::write(&b, "b\n").unwrap();
+    let (tx, events) = mpsc::sync_channel(64);
+    app.ide = Some(Ide::start(&dir, &dir.join("locks"), tx).unwrap());
+    let mut claude = ide::tests::client(&dir.join("locks"));
+    claude
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let mut call = |app: &mut App, id, tool: &str, arguments| {
+        call_ide_tool(app, &events, &mut claude, id, tool, arguments)
+    };
+
+    let none = call(&mut app, 1, "getCurrentSelection", json!({}));
+    assert_eq!(
+        result_json(&none),
+        json!({"success": false, "message": "No active editor found"})
+    );
+    let opened = call(&mut app, 2, "openFile", json!({"filePath": "a.txt"}));
+    assert_eq!(
+        opened["result"]["content"][0]["text"],
+        format!("Opened file: {}", a.display())
+    );
+    assert_eq!(app.editor.docs[0].path.as_deref(), Some(a.as_path()));
+    let missing = call(&mut app, 3, "openFile", json!({"filePath": "nope.txt"}));
+    let text = missing["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.starts_with("Can't open "), "{text}");
+
+    let editors = call(&mut app, 4, "getOpenEditors", json!({}));
+    let uri = lsp::path_to_uri(&a);
+    assert_eq!(
+        result_json(&editors),
+        json!({"tabs": [{"uri": uri, "isActive": true, "label": "a.txt", "isDirty": false}]})
+    );
+    let folders = result_json(&call(&mut app, 5, "getWorkspaceFolders", json!({})));
+    assert_eq!(folders["success"], true);
+    assert_eq!(folders["rootPath"], json!(dir));
+    assert_eq!(folders["folders"][0]["name"], "app-ide-tools");
+
+    let dirty = |app: &mut App, call: &mut dyn FnMut(&mut App, u64, &str, Value) -> Value, id| {
+        result_json(&call(
+            app,
+            id,
+            "checkDocumentDirty",
+            json!({"filePath": "a.txt"}),
+        ))["isDirty"]
+            .clone()
+    };
+    assert_eq!(dirty(&mut app, &mut call, 6), false);
+    app.editor.docs[0].buf.insert("x");
+    assert_eq!(dirty(&mut app, &mut call, 7), true);
+    let closed = call(
+        &mut app,
+        8,
+        "checkDocumentDirty",
+        json!({"filePath": "b.txt"}),
+    );
+    assert_eq!(
+        result_json(&closed),
+        json!({"success": false, "message": format!("Document not open: {}", b.display())})
+    );
+    let saved = call(&mut app, 9, "saveDocument", json!({"filePath": "a.txt"}));
+    assert_eq!(
+        result_json(&saved),
+        json!({"success": true, "filePath": a, "saved": true, "message": "Saved"})
+    );
+    assert_eq!(fs::read_to_string(&a).unwrap(), "xone\ntwo\n");
+
+    app.editor.diagnostics.insert(
+        a.clone(),
+        vec![lsp::Diagnostic {
+            line: 1,
+            severity: 2,
+            message: "bad".into(),
+        }],
+    );
+    let at = json!({"line": 1, "character": 0});
+    assert_eq!(
+        result_json(&call(&mut app, 10, "getDiagnostics", json!({}))),
+        json!([{"uri": uri, "diagnostics": [{
+            "message": "bad", "severity": "Warning", "range": {"start": at, "end": at},
+            "source": "kalipso",
+        }]}])
+    );
+    let elsewhere = call(
+        &mut app,
+        11,
+        "getDiagnostics",
+        json!({"uri": "file:///else"}),
+    );
+    assert_eq!(result_json(&elsewhere), json!([]));
+
+    let buf = &mut app.editor.docs[0].buf;
+    buf.set_cursor(editor::Pos { line: 0, col: 0 }, false);
+    buf.set_cursor(editor::Pos { line: 0, col: 3 }, true);
+    let selection = call(&mut app, 12, "getCurrentSelection", json!({}));
+    assert_eq!(
+        result_json(&selection),
+        json!({
+            "text": "xon", "filePath": a, "fileUrl": uri, "success": true,
+            "selection": {
+                "start": {"line": 0, "character": 0},
+                "end": {"line": 0, "character": 3},
+                "isEmpty": false,
+            },
+        })
+    );
+    let diffs = call(&mut app, 13, "closeAllDiffTabs", json!({}));
+    assert_eq!(diffs["result"]["content"][0]["text"], "CLOSED_0_DIFF_TABS");
+    let unknown = call(&mut app, 14, "nope", json!({}));
+    assert_eq!(
+        unknown["error"],
+        json!({"code": -32601, "message": "Tool not found: nope"})
+    );
+}
+
+#[test]
+fn a_claude_that_goes_away_or_closes_its_tab_takes_its_proposals_with_it() {
+    let (mut app, dir) = app_in("proposals-gone");
+    for name in ["a.txt", "b.txt"] {
+        fs::write(dir.join(name), "old\n").unwrap();
+    }
+    let propose = |app: &mut App, client, tab: &str, name: &str| {
+        let proposal = Proposal {
+            client,
+            tab: tab.into(),
+            call: json!(client),
+        };
+        app.editor
+            .open_proposal(proposal, &dir.join(name), "old\n", "new\n");
+    };
+    propose(&mut app, 1, "t1", "a.txt");
+    propose(&mut app, 2, "t2", "b.txt");
+    app.handle(Event::IdeGone(1));
+    let titles: Vec<String> = app.editor.docs.iter().map(Doc::title).collect();
+    assert_eq!(titles, ["b.txt (proposed)"]);
+
+    let tool = |tool: &str, input| Event::Ide {
+        client: 2,
+        call: json!(9),
+        tool: tool.into(),
+        input,
+    };
+    app.handle(tool("close_tab", json!({"tab_name": "other"})));
+    assert_eq!(app.editor.docs.len(), 1, "another tab's name");
+    app.handle(tool("close_tab", json!({"tab_name": "t2"})));
+    assert!(app.editor.docs.is_empty());
+    app.handle(tool("openFile", json!({"filePath": "a.txt"})));
+    assert_eq!(
+        app.editor.docs[0].path.as_deref(),
+        Some(dir.join("a.txt").as_path())
+    );
+}
+
+#[test]
+fn the_stats_charts_redraw_only_while_their_tab_shows() {
+    let (mut app, _) = app_in("stats-redraw");
+    app.open_popover(Popover::Stats);
+    app.needs_draw = false;
+    app.handle(Event::Usage(stats::Usage::default()));
+    assert!(!app.needs_draw, "the Repo tab has no charts");
+    press(&mut app, KeyCode::Right, KeyModifiers::NONE);
+    assert_eq!(app.stats_tab, stats::MACHINE);
+    app.needs_draw = false;
+    app.handle(Event::Usage(stats::Usage::default()));
+    assert!(app.needs_draw);
+    app.change_stats_tab(99);
+    assert_eq!(app.stats_tab, stats::MACHINE, "no such tab");
+
+    press(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+    app.needs_draw = false;
+    app.handle(Event::Usage(stats::Usage::default()));
+    assert!(!app.needs_draw, "closed");
+    app.handle(Event::Stats(vec![stats::row("Files", 3)]));
+    assert_eq!(app.stats, [stats::row("Files", 3)]);
+    assert!(app.modal.is_none(), "kept for next time");
+}
+
+#[test]
+fn dropping_a_project_tab_on_itself_or_nowhere_asks_nothing_of_the_window() {
+    let (mut app, _) = app_in("window-drops");
+    app.in_window = true;
+    app.window_pane = Some(7);
+    let tab = |pane, title: &str| session::WindowTab {
+        pane,
+        title: title.into(),
+        agents: [0; 4],
+    };
+    app.window_tabs = vec![tab(3, "tides"), tab(7, "harbor")];
+    app.drop_window_tab(1, Some(1));
+    app.drop_window_tab(0, None);
+    app.drop_window_tab(5, Some(0));
+    app.drop_window_tab(0, Some(9));
+    assert_eq!(app.to_terminal, "", "this tab, nowhere, or no such tab");
+    app.drop_window_tab(0, Some(0));
+    assert_eq!(
+        app.to_terminal,
+        theme::user_var("KALIPSO_DO", "activate 3 1")
+    );
+    app.to_terminal.clear();
+    app.drop_window_tab(0, Some(1));
+    assert_eq!(app.to_terminal, theme::user_var("KALIPSO_DO", "move 3 1 2"));
+    let panes: Vec<u64> = app.window_tabs.iter().map(|tab| tab.pane).collect();
+    assert_eq!(panes, [7, 3], "moved at once");
+}
+
+#[test]
+fn a_session_file_that_isn_t_json_is_left_alone() {
+    let (mut app, _) = app_in("broken-session");
+    let path = session::file(&app.servers.config_path, &app.root);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, "{not json").unwrap();
+    app.restore_session();
+    assert!(app.editor.docs.is_empty() && app.claude.tabs.is_empty());
+    assert_eq!(app.message, None);
+    assert_eq!(app.session, Value::Null);
+}
+
+#[test]
+fn alt_z_draws_only_the_focused_pane_with_the_project_s_name_on_it() {
+    let (mut app, _) = app_in("zoom-name");
+    app.set_focus(Focus::Claude);
+    app.handle(alt(KeyCode::Char('z')));
+    let rows = screen_rows(&mut app);
+    assert!(rows[0].starts_with("╭ 3 Terminal "), "{}", rows[0]);
+    assert!(rows[0].contains(" app-zoom-name "), "{}", rows[0]);
+    let screen = rows.concat();
+    assert!(!screen.contains("1 Explorer") && !screen.contains("2 Editor"));
+    app.handle(alt(KeyCode::Char('z')));
+    let screen = screen_text(&mut app);
+    for title in ["1 Explorer", "2 Editor", "3 Terminal"] {
+        assert!(screen.contains(title), "{title}");
+    }
+}

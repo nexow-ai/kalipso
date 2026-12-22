@@ -519,7 +519,8 @@ fn parse_status(output: &[u8], top: &Path) -> (HashMap<PathBuf, Change>, Vec<(St
         if matches!(index_state, b'R' | b'C') {
             fields.next(); // The original path follows a rename or copy.
         }
-        let change = if matches!(index_state, b'?' | b'A') {
+        // `git add -N` puts its `A` in the second letter.
+        let change = if matches!(index_state, b'?' | b'A') || field[1] == b'A' {
             Change::Added
         } else {
             Change::Modified
