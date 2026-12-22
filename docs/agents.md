@@ -61,7 +61,7 @@ A right-click on a tab opens its menu, with each row's keys on the right:
 | Row | Keys | What it does |
 |---|---|---|
 | New tab | Alt+T | A new tab that asks what to run |
-| Reopen the tab closed last | Alt+Shift+T or Alt+U | The tab closed last, or whose program ended, with its name: a Claude tab resumes its conversation, and a terminal starts in the folder it was in |
+| Reopen the tab closed last | Alt+Shift+T or Alt+U | The tab closed last, or whose program ended, with its name: a Claude tab resumes its conversation. A terminal closed with Alt+W starts in the folder it was in, and one whose shell ended in the project folder |
 | Duplicate | Alt+Shift+D | The same program in a new tab, as Windows Terminal duplicates one: a terminal in the same folder, Claude Code with a new conversation |
 | Rename | Alt+Shift+R | Names the tab, as a double click does |
 | Close | Alt+W | Closes the tab and stops its program |
@@ -87,7 +87,7 @@ from another tab when it needs you:
 |---|---|
 | `●` | is working |
 | `?` (on yellow) | waits on you: a question, a permission to run a command, a plan to approve, a login |
-| `✓` | has finished its task. The mark goes once you type in that tab |
+| `✓` | has finished its task. This mark and `✗` go once you type in that tab |
 | `✗` | failed and stopped |
 
 Agents say it themselves through the Program Status Protocol (OSC 7501): Claude Code, Codex,
@@ -150,8 +150,10 @@ modes.
 Enter.
 
 **The mouse:** the wheel scrolls, and programs that read the mouse, like Claude Code, scroll
-themselves. Dragging selects text and copies it when you let go, and Ctrl+C copies it again while it's
-highlighted rather than interrupt the program; Claude Code's `/copy` copies its whole last reply. A click on a link opens it in your browser. Hold Shift for your terminal's own
+themselves. Dragging selects text and copies it when you let go, and Ctrl+C copies it again while
+it's highlighted rather than interrupt the program; Claude Code's `/copy` copies its whole last
+reply. A click on a web address opens it in your browser, and so does a click on a link whose text
+is something else, like the `PR #345` in Claude Code's footer. Hold Shift for your terminal's own
 selection, which runs across all panes.
 
 **Dropping files** from your file manager on the window while this pane has the focus @-mentions
@@ -262,10 +264,12 @@ tutorial walks through it.
 
 ## What a tab runs in
 
-Each tab is a terminal of its own: `TERM=xterm-256color` and `COLORTERM=truecolor`, in the project
-folder, with your environment. It also gets `CLAUDE_CODE_SSE_PORT` and `ENABLE_IDE_INTEGRATION`, so
-Claude Code connects to the editor even when you start it by hand in a terminal tab. See
-[Claude Code and the editor](editor.md#claude-code-and-the-editor).
+Each tab is a terminal of its own: `TERM=xterm-256color`, `COLORTERM=truecolor` and
+`TERM_PROGRAM=kalipso`, in the project folder, with your environment less `TMUX` and `TMUX_PANE`, as
+the tab is the program's terminal even when kalipso-cli runs inside tmux. It also gets
+`CLAUDE_CODE_SSE_PORT` and `ENABLE_IDE_INTEGRATION`, so Claude Code connects to the editor even when
+you start it by hand in a terminal tab. See [Claude Code and the
+editor](editor.md#claude-code-and-the-editor).
 
 When kalipso-cli quits, every tab's program stops with it. Kalipso can't tell whether an agent is in
 the middle of a task, so Ctrl+Q asks first whenever a tab is open.

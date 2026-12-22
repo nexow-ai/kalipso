@@ -35,14 +35,18 @@ editor tabs, Terminal tabs and coding agents. Keep a backend and its frontend si
 repository one key away. The tutorial
 [Several projects in one window](tutorials/07-projects-in-tabs.md) shows it on video.
 
+This is Linux and macOS. On Windows the window's tabs are WezTerm's own, holding shells, so the keys
+below do what WezTerm does, and the window doesn't reopen its tabs when it starts.
+
 ### Open a project in a new tab
 
 **Ctrl+Shift+T**, the tab bar's **+**, or **New project tab** in the footer's **Project ▴** popover
 opens a new tab on the welcome: pick the project there, or `cd` to it in the shell its "Switch from
-a shell" row opens, then press Ctrl+O. **New window** in the same popover opens it in a
-window of its own instead. For a plain shell in the tab, with no project, press **Ctrl+T** on the
-welcome or pick its **Terminal** row. The window's shells, those tabs and the splits beside
-kalipso-cli, show the git branch in their prompt as its [Terminal tabs](agents.md#opening-a-session) do.
+a shell" row opens, then press Ctrl+O. **New window** in the same popover opens it in a window of
+its own instead. For a plain shell in the tab, with no project, press **Ctrl+T** on the welcome or
+pick its **Terminal** row. The window's shells, those tabs and the splits beside kalipso-cli, show
+the git branch in their prompt as its [Terminal tabs](agents.md#opening-a-session) do: they start
+through `kalipso-cli --shell`, which runs your login shell with that prompt.
 
 The tab row shows up once there are two tabs, at the top of the window. Each tab shows its number and its project, such as
 `1: tides` and `2: harbor`, and then what its coding agents are doing: `●` while one works, `✓` when
@@ -113,7 +117,8 @@ session. **Ctrl+Q** in a project, with other tabs open, asks what to quit:
 
 Each project saves its own session, its open files and Terminal tabs, as it goes. However the window
 closes, with Ctrl+Q, its last tab or its close button, Kalipso reopens the tabs it had, each project
-with its session. Starting it in a folder, as `kalipso ~/code/app` does, opens just that one.
+with its session. Starting it in a folder other than your home folder, as `kalipso ~/code/app` does,
+opens just that one.
 
 ## Keys and themes
 
@@ -121,7 +126,8 @@ They are documented in the
 [wezterm-config README](https://github.com/alexcolls/wezterm-config#keybindings). Its shell, prompt and
 git settings aren't part of Kalipso. Alt+1 to Alt+0 switch its ten themes; kalipso-cli's
 [Theme popover](cli.md) has those and ten more, five of them gradients, which the window draws
-behind the text.
+behind the text. For the desktop behind the window, [assets/wallpapers](../assets/wallpapers/) has
+the logo in a dark and a light 4K wallpaper.
 
 While [kalipso-cli](cli.md) runs, the window passes Alt+←/→ and Alt+1 to Alt+4 through to it, so only
 Alt+5 to Alt+0 still switch themes there. kalipso-cli's own keys are in

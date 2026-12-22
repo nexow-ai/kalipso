@@ -69,7 +69,10 @@ jobs:
     if: needs.version.outputs.tag
     env:
       TAG: ${{ needs.version.outputs.tag }}
-    runs-on: ubuntu-latest
+    # Not ubuntu-latest: the binary needs the glibc it was built with or newer, and the docs promise
+    # 2.39 (Ubuntu 24.04, Debian 13). Built on 26.04 it needed 2.43, and install-cli.sh fell back to
+    # building from source everywhere older.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7

@@ -37,6 +37,8 @@ or the same one on another task or model, with that agent's skills, on its own b
   which starts a new thread.
 - **Work that carries on:** after a crash, a reboot or an update, one question tells every agent
   that was interrupted, in every project, to continue.
+- **At a glance:** each tab's mark says whether its agent is working (`●`), waits on you (`?`), has
+  finished (`✓`) or failed (`✗`), and the window's project tabs show them too.
 
 Each agent runs unmodified, with your own login, settings and permission rules. See
 [Coding agents](agents.md) and the [team of agents](tutorials/03-agents.md) tutorial.

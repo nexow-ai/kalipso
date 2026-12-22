@@ -63,8 +63,9 @@ A click on a tab in the tab bar works too, and dragging a tab onto another puts 
 
 ```keys
 AltGr, 3  Back to lighthouse
-Ctrl+Q  Quit its kalipso-cli. With tabs open, it asks first
-y  Yes: its tab closes, and the other projects stay
+Ctrl+Q  Quit: with other project tabs open, it asks what to quit
+Enter  This tab, the first row. The second quits them all, to reopen next time
+y  Yes: it asks first while the Terminal pane has tabs. Its tab closes, and the other projects stay
 ```
 
 Each project keeps its own session. Open it again from the welcome, where your recent projects are at
