@@ -60,7 +60,7 @@ from the keyboard:
 
 | Row | Editor and Terminal tabs | Project tabs |
 |---|---|---|
-| New tab | Alt+T | Ctrl+Shift+T |
+| New tab (New project tab, on a project tab) | Alt+T | Ctrl+Shift+T |
 | Reopen the tab closed last | Alt+Shift+T or Alt+U | Ctrl+Shift+R |
 | Duplicate | Alt+Shift+D | Ctrl+Shift+D |
 | Rename | Alt+Shift+R | Alt+R |
@@ -184,7 +184,7 @@ accepted with Ctrl+S and rejected with Alt+W. More in [Editor](editor.md).
 
 | Key | Action |
 |---|---|
-| Alt+T | New tab: then 1 terminal, 2 Claude Code, 3 Codex, 4 Antigravity CLI, 5 OpenCode, 6 Copilot CLI, 7 Aider, 8 Qwen Code, 9 Cursor CLI, a Amp, b Crush, c Goose, d Droid |
+| Alt+T | New tab: then 1 terminal, 2 Claude Code, 3 Codex, 4 Antigravity CLI, 5 OpenCode, 6 Copilot CLI, 7 Aider, 8 Qwen Code, 9 Cursor CLI, a Amp, b Crush, c Goose, d Droid. ↑/↓ and Enter pick too, and Esc closes the tab |
 | Shift+← / Shift+→ | Previous / next tab |
 | Alt+- | Split the pane in two, one tab above the other: a new tab below asks what to run. Again, back to one tab, and both stay open |
 | Alt+↑ / Alt+↓ | The half above or below, while the pane is split |
@@ -216,7 +216,7 @@ splits and full screen in the **Layout** popover.
 | AltGr, then → / ← | Next / previous project tab: tap AltGr (press it and let go), then the arrow. Linux, with a layout that has AltGr |
 | AltGr, then 1 … 9 | Project tab 1 to 9: tap AltGr, then the number. Held down, AltGr and a number still type their character, such as `@` |
 | Ctrl+Shift+1 … 9 | Project tab 1 to 8, and Ctrl+Shift+9 the last, on a US keyboard |
-| Alt+5 … Alt+0 | Its themes |
+| Alt+5 … Alt+0 | Its themes 5 to 10 |
 | Alt+Enter | A small window, and again back to the full screen Kalipso opens as. Also in F1 and the **Layout** popover |
 | Alt+R | Name the tab, in place of its project; an empty name gives it back. Its number and its agents' marks stay |
 

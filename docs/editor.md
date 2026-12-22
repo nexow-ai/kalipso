@@ -42,7 +42,7 @@ shows first.
 | Ctrl+Backspace / Ctrl+Delete | Delete the word before / after the cursor |
 | Tab / Shift+Tab | Indent / outdent. With a selection, Tab indents every line in it |
 | Enter | New line, keeping the indentation |
-| Ctrl+F, F3 / Shift+F3 | Find in the file, next / previous match |
+| Ctrl+F, F3 / Shift+F3 | Find in the file, next / previous match. It matches plain text, ignores case while the search is all lowercase, wraps round the file, and starts from the selected text |
 | Ctrl+G | Go to line |
 | Ctrl+R | Reload from disk |
 | F12 / Shift+F12 | Go to definition / back ([language servers](language-servers.md)) |
@@ -60,9 +60,10 @@ editor has the focus open in tabs where they are, without moving.
 
 ## Clipboard
 
-Ctrl+V pastes what you copied in kalipso-cli. For text from other programs, use your terminal's
-paste: usually Ctrl+Shift+V, or Cmd+V on macOS. kalipso-cli takes the pasted text as one edit, so
-Ctrl+Z takes it all back.
+Ctrl+C and Ctrl+X copy to kalipso-cli's clipboard and, through the terminal, to the system's, so
+other programs can paste it. Ctrl+V pastes what you copied in kalipso-cli. For text from other
+programs, use your terminal's paste: usually Ctrl+Shift+V, or Cmd+V on macOS. kalipso-cli takes the
+pasted text as one edit, so Ctrl+Z takes it all back.
 
 ## Languages, previews and images
 
@@ -82,15 +83,17 @@ underneath. Terminals that can draw pictures (WezTerm, kitty, iTerm2 and those w
 real pixels, and others show them in half-height blocks. A GIF shows its first frame.
 
 PDFs open a page at a time, fitted to the pane, with the page number and paper size underneath.
-←/→, PgUp/PgDn, Space and the wheel turn the pages, and Home/End go to the first and the last.
+←/→, ↑/↓, PgUp/PgDn and the wheel turn the pages, Space turns to the next, and Home/End go to the
+first and the last.
 poppler's `pdfinfo` and `pdftoppm` draw them (`apt install poppler-utils`, `brew install poppler`).
 
-Videos (MP4, MOV, MKV, WebM, AVI, MPEG, WMV, FLV) open on their first frame. Space or a click plays
-and pauses, ←/→ go back and forward 5 seconds, and Home/End go to the start and the end. A video
-plays with its sound, at up to 15 frames a second and 960 pixels wide, and pauses when another tab
-comes to the front. It needs ffmpeg: `ffprobe` and `ffmpeg` for the picture, `ffplay` for the sound
-(`apt install ffmpeg`, `brew install ffmpeg`). Without these programs, opening the file says which
-one is missing.
+Videos (MP4, M4V, MOV, MKV, WebM, AVI, OGV, MPEG, WMV, FLV) open on their first frame. Space or a
+click plays and pauses, ←/→ go back and forward 5 seconds, and Home/End go to the start and the end.
+A video plays with its sound, at up to 15 frames a second and 960 pixels wide, and pauses when
+another tab comes to the front. It needs ffmpeg: `ffprobe` and `ffmpeg` for the picture, `ffplay`
+for the sound (`apt install ffmpeg`, `brew install ffmpeg`). Without `pdfinfo`, `pdftoppm`,
+`ffprobe` or `ffmpeg`, opening the file says which one is missing. Without `ffplay`, videos play
+without sound.
 
 Other binary files, text that isn't UTF-8, text and pictures over 64 MB, and anything that isn't a
 regular file won't open.
@@ -110,7 +113,8 @@ saves it again.
 
 ## Ask Claude in the editor
 
-Ctrl+K opens a small popover by the cursor, about the selection (or the cursor's line). Type a
+Ctrl+K opens a small popover by the cursor, about the selection, or else the spot at the cursor
+(the whole line when it has a problem). Type a
 question and press Enter: the answer streams in, and follow-up questions keep the thread. In views,
 such as a diff, you can ask but not edit.
 

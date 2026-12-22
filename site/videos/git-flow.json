@@ -1,11 +1,11 @@
 {
-  "duration": 75.7,
+  "duration": 75.3,
   "chapters": {
     "see-what-changed": 0.1,
-    "choose-what-goes-in": 16.7,
-    "ask-for-a-review-first": 22.9,
-    "let-claude-write-the-commits": 32.1,
-    "open-a-pull-request": 42.9,
-    "look-back": 56.6
+    "choose-what-goes-in": 16.8,
+    "ask-for-a-review-first": 23,
+    "let-claude-write-the-commits": 31.8,
+    "open-a-pull-request": 42.6,
+    "look-back": 56.2
   }
 }

@@ -84,7 +84,7 @@ multi-cursor and a Vim mode are on the [not built yet](cli.md#not-built-yet) lis
 ## How do updates work?
 
 kalipso-cli checks for a release every hour. When one is out, it asks once you've paused with
-nothing unsaved, checks the download's SHA-256, then reopens in the same folder with Claude's
+nothing unsaved, checks a prebuilt download's SHA-256, then reopens in the same folder with Claude's
 conversation intact. The version button at the right end of the footer turns the check off. See
 [Updates](installation.md#updates).
 
@@ -99,8 +99,8 @@ continue. See [When Kalipso closes mid-task](agents.md#when-kalipso-closes-mid-t
 
 kalipso-cli keeps them in `~/.config/kalipso` (or `$XDG_CONFIG_HOME/kalipso`), with each project's
 open files and tabs in its `sessions` folder. Claude Code and the other agents keep their own, such
-as `~/.claude`. Delete `config.json` there to reset everything. See
-[Settings and files](configuration.md).
+as `~/.claude`. Delete `config.json` there to reset the settings, or the whole folder to forget the
+projects' sessions and the window's tabs too. See [Settings and files](configuration.md).
 
 ## Does Kalipso change my agents' settings?
 

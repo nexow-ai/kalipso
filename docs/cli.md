@@ -1,7 +1,11 @@
 # Using kalipso-cli
 
+How to open a project in kalipso-cli and find your way around it: the three panes, the footer
+and its popovers, themes, and the keys that work everywhere. Each pane has a page of its own:
+[Editor](editor.md), [Explorer](files.md), [Git](git.md) and [Coding agents](agents.md).
+
 ```sh
-kalipso-cli path/to/project              # defaults to the current folder
+kalipso-cli path/to/project              # the current folder by default
 cargo run --release -- path/to/project   # or from source
 ```
 
@@ -15,9 +19,10 @@ at the bottom, opens that folder. Esc closes the shell. **Alt+O** brings the wel
 another folder. In the Kalipso window, its **Terminal** row (or Ctrl+T) turns the tab into a plain
 shell instead.
 
-**Ctrl+Q** quits. It asks first when files are unsaved or the Terminal pane has tabs open, as Kalipso
-can't tell whether an agent is in the middle of a task: `y` quits, Esc stays. Agent sessions stop
-with it, and come back when Kalipso reopens in the folder.
+**Ctrl+Q** quits. It asks first when files are unsaved or the Terminal pane has tabs open, as
+Kalipso can't tell whether an agent is in the middle of a task: `y` quits, Esc stays. In the Kalipso
+window with other project tabs open, it first asks whether to quit this tab or all of them. Agent
+sessions stop with it, and come back when Kalipso reopens in the folder.
 
 When a new release is out, kalipso-cli offers to install it and reopen. See
 [Updates](installation.md#updates).
@@ -79,13 +84,13 @@ marks the current one. A row that runs a command shows its keys at the end, as a
 - **Skills**: the skills of each coding agent you have, to type into its tab or turn on and off.
   See [Skills](agents.md#skills).
 - **Git**: commit, compare branches, open a pull request, review, cherry-pick. See [Git](git.md).
-- **Layout**: go to a pane, zoom, split the Terminal pane in two, hide or show the Explorer and
-  Terminal panes (a ✓ on those shown),
-  and a layout: default (which also brings back hidden panes and ends a zoom), wide editor, wide
-  terminal, or editor and terminal half each. In the Kalipso window, also a small window and back to
-  full screen (Alt+Enter), its splits (a terminal above, below or on either side) and its opacity, from 40% to
-  100% (70% by default). Also whether the Explorer shows dotfiles and ignored files, and whether
-  the footer shows market quotes.
+- **Layout**: step to the next or previous tab, on into the next pane (Alt+→/←), zoom, split the
+  Terminal pane in two, hide or show the Explorer and Terminal panes (a ✓ on those shown), and a
+  layout: default, wide editor, wide terminal, or editor and terminal half each, without the
+  Explorer. Each layout ends a zoom and brings back the panes it uses. In the Kalipso window, also a
+  small window and back to full screen (Alt+Enter), its splits (a terminal above, below or on either
+  side) and its opacity, from 40% to 100% (70% by default). Also whether the Explorer shows dotfiles
+  and ignored files, and whether the footer shows market quotes.
 - **Theme**: themes and accent colors, tried out as you move over them. See [Themes](#themes).
 - **Stats**: three tabs, switched with ←/→ or a click.
   - **Repo**: files, lines by language, TODOs, problems in open files, commits, the latest tag,
@@ -119,6 +124,7 @@ Next come market quotes, 75 of them:
 
 Each has its last price and its change with ▲ or ▼, in green or red. A market outside its session
 has a gray price, and all of them turn gray when Yahoo Finance hasn't answered for a few minutes.
+If it hasn't answered since kalipso-cli started, the footer says "markets offline".
 Quotes that don't fit take turns. A message, or the keys of a mode such as Alt+S scroll mode, shows
 in their place.
 
@@ -144,12 +150,12 @@ opens a popover to turn the hourly update check off. When an update is ready, th
 ## Themes
 
 The footer's **Theme** popover, or "Change the theme or the accent color" in F1, picks one of twenty
-themes, five of them gradients, or your terminal's own colors, and an accent color for the focused pane
-and the selection. Themes set the terminal's own colors, so they work in most terminals and color
-Claude Code and shells too. Kalipso remembers both, and gives the terminal its own colors back when
-it quits. The Kalipso window draws a gradient behind the text; other terminals get its middle color.
-In the Kalipso window, Alt+5 to Alt+0 still switch the window's own ten themes. Choose
-"Terminal's own" here to let them show through.
+themes, five of them gradients, or your terminal's own colors, and an accent color for the focused
+pane and the selection. Themes set the terminal's own colors, so they work in most terminals and
+color Claude Code and shells too. Kalipso remembers both, and gives the terminal its own colors back
+when it quits. The Kalipso window draws a gradient behind the text; other terminals get its middle
+color. In the Kalipso window, Alt+5 to Alt+0 switch to the window's own themes 5 to 10, as Alt+1 to
+Alt+4 belong to kalipso-cli. Choose "Terminal's own" here to let them show through.
 
 ## Global keys
 
@@ -189,10 +195,11 @@ Inside the open file, Ctrl+F finds text and Ctrl+G goes to a line. See [Editor](
 
 ## Copying
 
-Drag in the Terminal pane to copy what's on screen, or use Claude Code's `/copy` for the whole last reply.
-While the text is highlighted, Ctrl+C copies it rather than interrupt the program; any other key puts it away.
-kalipso-cli captures the mouse, so hold Shift for your terminal's own selection, which runs across all
-panes. In the editor, Ctrl+C copies the selection, or the line.
+Drag in the Terminal pane to copy what's on screen, or use Claude Code's `/copy` for the whole last
+reply. While the text is highlighted, Ctrl+C copies it rather than interrupt the program; any other
+key puts it away. kalipso-cli captures the mouse, so hold Shift for your terminal's own selection,
+which runs across all panes. In the Kalipso window, Ctrl+Shift+C copies that selection, and leaves
+the clipboard alone when there's none. In the editor, Ctrl+C copies the selection, or the line.
 
 ## Not built yet
 

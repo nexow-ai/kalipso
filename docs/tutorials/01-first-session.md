@@ -25,6 +25,7 @@ then asks you to log in.
 ```keys
 Alt+→  The next tab: past a pane's last tab, the next pane's first
 Alt+←  The previous tab: past a pane's first tab, the previous pane's last
+Ctrl+Alt+→  Straight to the next pane, on the tab it shows. In the Kalipso window on Linux, tap Alt, then →
 Alt+1  The focused pane's first tab. Alt+2 its second, and so on: up to Alt+9, or Alt+4 in the Kalipso window
 Alt+Z  Zoom the focused pane to the whole window, and back
 Alt+Enter  The Kalipso window small, and back to the full screen it opens as
@@ -67,7 +68,7 @@ When Claude edits a file, it can show the change in an editor tab marked `(propo
 against the file as it is now.
 
 ```keys
-Alt+←  Go to the proposed tab, from Claude's
+Alt+←  Go to the proposed tab, the editor's last, from Claude's tab. Or click it
 Ctrl+S  Accept it, and Claude writes the file
 Alt+W  Reject it
 ```
