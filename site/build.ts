@@ -424,8 +424,26 @@ ${tour ? player('tour', '../', tour, 'Kalipso in a minute') : ''}${heading('star
 
 // ---- Build ----
 
+/**
+ * The docs and the site spell out how many coding agents there are, in all and after the five they
+ * name: stop the build when an agent added to the code makes that wrong.
+ */
+function checkAgentCount(agents: number) {
+  const words = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split(' ');
+  const tutorials = readdirSync(join(DOCS, 'tutorials')).map((f) => `docs/tutorials/${f}`);
+  const files = ['README.md', ...readdirSync(DOCS).filter((f) => f.endsWith('.md')).map((f) => `docs/${f}`), ...tutorials, 'site/build.ts', 'site/scenes.ts', 'site/src/html.ts', 'site/src/pages.ts'];
+  const wrong = files.flatMap((file) => {
+    const text = read(file);
+    const total = [...text.matchAll(/\b(\w+)(?: coding)? agents\b/gi)].filter(([, w]) => words.indexOf(w.toLowerCase()) >= 10 && w.toLowerCase() !== words[agents]); // "two agents" is just prose
+    const rest = [...text.matchAll(/Copilot CLI(?:<\/b>)? and (\w+) more/g)].filter(([, w]) => w !== words[agents - 5]);
+    return [...total, ...rest].map(([m]) => `${file}: "${m}"`);
+  });
+  if (wrong.length) throw new Error(`the code has ${agents} coding agents, but:\n  ${wrong.join('\n  ')}`);
+}
+
 function build() {
   const f = facts();
+  checkAgentCount(f.agents.length - 1);
   const all = pages();
   rmSync(OUT, { recursive: true, force: true });
   const written = new Map<string, string>();

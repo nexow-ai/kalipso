@@ -81,7 +81,8 @@ Node 24.
 2. If it reads skills, add it to `SPECS` in `src/agents/skills.rs`, with its folders, how its prompt calls
    one, and where it turns one off.
 3. Add it to the tables in `docs/agents.md` and the list in `README.md`. A unit test checks that
-   `docs/agents.md` names every agent's program and installer.
+   `docs/agents.md` names every agent's program and installer, and the website's build stops until
+   every count of them spelled out in the docs and the site is one more.
 
 ### Add a command or a key
 
