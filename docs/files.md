@@ -11,8 +11,8 @@ the pane and shows it again, and Alt+Z gives it the whole window.
 | Key | Action |
 |---|---|
 | Enter | Open |
-| ↑/↓ or `k`/`j` | Move |
-| ←/→ or `h`/`l` | Fold / unfold |
+| ↑/↓ or `k`/`j` | Move. PgUp/PgDn move a page, Home/End to the top and the bottom |
+| ←/→ or `h`/`l` | Fold / unfold. ← on a file or a folded folder goes up to its parent |
 | `n` / `N` | New file / folder |
 | F2 or `r` | Rename |
 | Delete or `d` | Move to the Trash |
@@ -58,11 +58,12 @@ files follow a rename or a move.
 
 ## Deleting
 
-Delete moves files to the system's Trash, so they can be restored from there. On macOS, Finder's
-"Put Back" doesn't work for them; drag them out of the Trash instead. If the Trash can't take them
-(on some network drives and in WSL, for example), Kalipso asks before deleting them for good.
+Delete asks, then moves files to the system's Trash, so they can be restored from there. On macOS,
+Finder's "Put Back" doesn't work for them; drag them out of the Trash instead. If the Trash can't
+take them (on some network drives and in WSL, for example), Kalipso asks before deleting them for
+good.
 
-Shift+Delete skips the Trash, and asks first.
+Shift+Delete skips the Trash: it asks, then deletes for good.
 
 ## What the tree shows
 

@@ -1,5 +1,9 @@
 # Troubleshooting
 
+Fixes for what most often goes wrong: keys a terminal keeps for itself, an agent or update that
+doesn't come, and the Windows build. If yours isn't here, search the
+[issues](https://github.com/nexow-ai/kalipso/issues) or open one.
+
 ## Alt keys don't reach kalipso-cli
 
 Terminals can keep these shortcuts for themselves. Clicking a pane always works as a fallback.
@@ -111,13 +115,16 @@ shell's `PATH` (for nvm and similar). Click **Install**, or type `y`, to run Ant
 there, or install [Claude Code](https://claude.com/claude-code) yourself and press Alt+T in the
 pane, then 2.
 
-The Changes tab's `c` and `P` look for `claude` only on your `PATH` and in `~/.local/bin`, so a copy
+The Changes tab's `c` and `P`, and the editor's Ctrl+K, look for `claude` only on your `PATH` and in
+`~/.local/bin`, so a copy
 installed through nvm needs to be on the `PATH` kalipso-cli starts with.
 
 ## No update is offered
 
 kalipso-cli asks GitHub with `curl`, so it needs both, and it waits until you've paused for 10
-seconds with nothing unsaved. Versions before 0.6.0 never check: run an installer once. To see what
+seconds with nothing unsaved and no popover open. It doesn't check at all while the footer's version
+popover has **Check for updates every hour** switched off, and after an `n` it asks again only at
+the next hourly check. Versions before 0.6.0 never check: run an installer once. To see what
 it would find:
 
 ```sh

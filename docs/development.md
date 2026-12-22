@@ -1,5 +1,8 @@
 # Development
 
+How to build Kalipso from source, how the code is laid out, how to add an agent, a key or a page,
+and how tests, releases and the website work. Start here before a pull request.
+
 ## Getting started
 
 ```sh
@@ -113,7 +116,8 @@ and extensions.
   [wezterm-config](https://github.com/alexcolls/wezterm-config), in its order: the window gets those
   by number and the others, gradients included, by their colors (`desktop/kalipso.lua`). The website
   shows them all.
-- `site/build.ts` reads the version, themes and agents from the Rust code, and stops if it can't.
+- `site/build.ts` reads the version, themes, agents, footer buttons, layouts, skills folders and
+  Stats tabs from the Rust code, and stops if it can't.
 
 ## Tests
 
@@ -133,7 +137,8 @@ tests/install/install.ps1           # Windows only: drives install.ps1 against t
 ```
 
 A module's unit tests live in `tests/unit/<module>.rs` and are compiled as that module's `tests`
-child (`#[cfg(test)] #[path = "../tests/unit/<module>.rs"] mod tests;`), so they reach its private
+child (`#[cfg(test)] #[path = "../../tests/unit/<module>.rs"] mod tests;`, or `../tests` from
+`src/app.rs`), so they reach its private
 items. Cargo doesn't build them as test targets of their own.
 
 A unit test that needs files gets a fresh folder from `crate::test_support::dir("<module>-<name>")`
@@ -188,11 +193,13 @@ tag like `v1.0.0-rc1` isn't offered.
 ## Website
 
 [kalipso.sh](https://kalipso.sh/) is built from `docs/` by `site/build.ts`, which also reads the
-themes from `src/ui/theme.rs`, the coding agents from `src/agents/claude.rs` and the version from `Cargo.toml`,
-and stops if it can't. Pushes to `main` that change any of them publish it to GitHub Pages, at
-[nexow-ai.github.io/kalipso](https://nexow-ai.github.io/kalipso/); pull requests only build it.
-kalipso.sh is a Cloudflare Worker serving the same files, deployed by hand with `npm run deploy`
-(wrangler, logged in to the account that holds the domain; see `site/wrangler.jsonc`).
+themes from `src/ui/theme.rs`, the coding agents from `src/agents/claude.rs`, the footer from
+`src/ui/commands.rs`, the layouts from `src/app.rs`, the skills folders from `src/agents/skills.rs`,
+the Stats tabs from `src/footer/stats.rs`, the version from `Cargo.toml` and the license from
+`LICENSE`, and stops if it can't. Pushes to `main` that change any of them publish it to GitHub
+Pages, at [nexow-ai.github.io/kalipso](https://nexow-ai.github.io/kalipso/); pull requests only
+build it. kalipso.sh is a Cloudflare Worker serving the same files, deployed by hand with `npm run
+deploy` (wrangler, logged in to the account that holds the domain; see `site/wrangler.jsonc`).
 
 ```sh
 cd site
@@ -208,10 +215,10 @@ per line: the keys, two spaces, then what they do. `"text"` in place of keys is 
 
 ### Tutorial videos
 
-Each tutorial's video in `site/videos/` is recorded from the real Kalipso window by `site/record.ts`,
-which presses the keys of the scene with the tutorial's name in `site/scenes.ts`. It runs the window on
-a hidden X screen, so it needs Linux with Kalipso installed, `Xvfb`, `xdotool`, `ffmpeg` (with libass)
-and the Fira Code font.
+Each tutorial's video in `site/videos/` is recorded from the real Kalipso window by
+`site/record.ts`, which presses the keys of the scene with the tutorial's name in `site/scenes.ts`.
+It runs the window on a hidden X screen, so it needs Linux with Kalipso installed, `Xvfb`,
+`xdotool`, `ffmpeg` (with libass), `git`, Claude Code and the Fira Code font.
 
 It uses the installed Kalipso desktop app and the `kalipso-cli` on PATH; `KALIPSO_LIB` and
 `KALIPSO_CLI` point it at others, such as a fresh `target/release/kalipso-cli`.

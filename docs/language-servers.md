@@ -1,6 +1,7 @@
 # Language servers
 
-kalipso-cli uses whichever of these is installed:
+Language servers give kalipso-cli's editor go to definition (F12) and the problems in a file (F8).
+Kalipso ships none: it uses whichever of these is installed, and asks before it starts one.
 
 | Language | Files | Server |
 |---|---|---|
@@ -15,10 +16,12 @@ similar tool needs to be on that `PATH` too, so start kalipso-cli from a shell t
 
 ## Consent
 
-**Language servers run code from the project they open**, such as build scripts and macros, so opening
-a file never starts one. The first F12 or F8 in a project asks you. A yes is saved for that project in
-`~/.config/kalipso/config.json`, under `trusted_servers`, and the server then starts by itself there.
-To take it back, remove the project from that list.
+**Language servers run code from the project they open**, such as build scripts and macros, so
+opening a file never starts one. The first F12 or F8 that needs a server asks you, naming it: "Start
+rust-analyzer? It can run code from this project." A yes is saved in
+`~/.config/kalipso/config.json`, under `trusted_servers`, as the server's name in that project's
+list, and the server then starts by itself there. A project in two languages asks once for each. To
+take it back, remove the name, or the whole project, from that list.
 
 Each server runs in the project's folder, without `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
 `OPENAI_API_KEY`, `XAI_API_KEY` or `OPENROUTER_API_KEY` in its environment, and it stops when
