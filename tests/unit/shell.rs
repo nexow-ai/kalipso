@@ -142,44 +142,148 @@ fn bash_shows_the_branch_after_the_directory() {
     }
 }
 
+/// An empty program named `name`, in a folder of its own, that `hook` takes for that shell
+/// whether or not it is installed.
+fn fake_shell(folder: &str, name: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let path = crate::test_support::dir(&format!("shell-{folder}")).join(name);
+    fs::write(&path, "#!/bin/sh\n").unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+/// A command for the shell at `shell`, without the variables the hook reads or sets, which the
+/// test run may have from a Kalipso terminal.
+fn command_for(shell: &Path) -> CommandBuilder {
+    let mut command = CommandBuilder::new_default_prog();
+    for key in [
+        "PROMPT_COMMAND",
+        "KALIPSO_PROMPT",
+        "ZDOTDIR",
+        "KALIPSO_USER_ZDOTDIR",
+    ] {
+        command.env_remove(key);
+    }
+    command.env("SHELL", shell);
+    command
+}
+
+fn env(command: &CommandBuilder, key: &str) -> Option<String> {
+    (command.get_env(key))
+        .and_then(|value| value.to_str())
+        .map(str::to_owned)
+}
+
 #[test]
 fn shells_get_the_hook_and_zsh_its_startup_files() {
-    let mut command = CommandBuilder::new_default_prog();
-    command.env("SHELL", "/bin/bash");
+    let mut command = command_for(&fake_shell("hook-bash", "bash"));
     command.env("PROMPT_COMMAND", "history -a");
     hook(&mut command);
-    if command.get_shell().ends_with("bash") {
-        let env = |key: &str| {
-            command
-                .get_env(key)
-                .and_then(|v| v.to_str())
-                .map(str::to_owned)
-        };
-        assert_eq!(
-            env("PROMPT_COMMAND").as_deref(),
-            Some("history -a\neval \"$KALIPSO_PROMPT\"")
-        );
-        assert_eq!(env("KALIPSO_PROMPT").as_deref(), Some(BASH));
-        // A bash hooked already, as the window's are, is hooked once.
-        let mut again = command.clone();
-        hook(&mut again);
-        assert_eq!(again, command);
-    }
+    assert_eq!(
+        env(&command, "PROMPT_COMMAND").as_deref(),
+        Some("history -a\neval \"$KALIPSO_PROMPT\"")
+    );
+    assert_eq!(env(&command, "KALIPSO_PROMPT").as_deref(), Some(BASH));
+    // A bash hooked already, as the window's are, is hooked once.
+    let mut again = command.clone();
+    hook(&mut again);
+    assert_eq!(again, command);
 
-    let mut command = CommandBuilder::new_default_prog();
-    command.env("SHELL", "/usr/bin/zsh");
+    let mut command = command_for(&fake_shell("hook-zsh", "zsh"));
     command.env("ZDOTDIR", "/home/someone/.config/zsh");
     hook(&mut command);
-    if command.get_shell().ends_with("zsh") {
-        let dir = PathBuf::from(command.get_env("ZDOTDIR").unwrap());
-        // By the settings: each test has its own.
-        assert!(dir.ends_with("shell/zsh"), "{dir:?}");
-        for (name, text) in ZSH {
-            assert_eq!(fs::read_to_string(dir.join(name)).unwrap(), text, "{name}");
-        }
-        let own = command.get_env("KALIPSO_USER_ZDOTDIR").unwrap();
-        assert_eq!(own, "/home/someone/.config/zsh");
+    let dir = PathBuf::from(command.get_env("ZDOTDIR").unwrap());
+    // By the settings: each test has its own.
+    assert!(dir.ends_with("shell/zsh"), "{dir:?}");
+    for (name, text) in ZSH {
+        assert_eq!(fs::read_to_string(dir.join(name)).unwrap(), text, "{name}");
     }
+    let own = env(&command, "KALIPSO_USER_ZDOTDIR");
+    assert_eq!(own.as_deref(), Some("/home/someone/.config/zsh"));
+}
+
+#[test]
+fn bash_gets_the_hook_alone_or_after_its_own_prompt_command() {
+    let bash = fake_shell("bash-alone", "bash");
+    let hooked = |before: Option<&str>| {
+        let mut command = command_for(&bash);
+        if let Some(before) = before {
+            command.env("PROMPT_COMMAND", before);
+        }
+        hook(&mut command);
+        env(&command, "PROMPT_COMMAND")
+    };
+    let alone = Some(r#"eval "$KALIPSO_PROMPT""#.to_owned());
+    assert_eq!(hooked(None), alone);
+    assert_eq!(hooked(Some("")), alone, "no empty line before it");
+    assert_eq!(hooked(Some("  \t")), alone);
+    let mine = r#"date; eval "$KALIPSO_PROMPT"; history -a"#;
+    let mut command = command_for(&bash);
+    command.env("PROMPT_COMMAND", mine);
+    hook(&mut command);
+    assert_eq!(
+        env(&command, "PROMPT_COMMAND").as_deref(),
+        Some(mine),
+        "hooked already"
+    );
+    assert_eq!(env(&command, "KALIPSO_PROMPT"), None, "so nothing is added");
+}
+
+#[test]
+fn zsh_without_a_zdotdir_of_the_users_reads_their_files_from_home() {
+    let mut command = command_for(&fake_shell("zsh-home", "zsh"));
+    hook(&mut command);
+    assert!(env(&command, "ZDOTDIR").is_some_and(|dir| dir.ends_with("shell/zsh")));
+    assert_eq!(
+        env(&command, "KALIPSO_USER_ZDOTDIR"),
+        None,
+        "the startup files fall back to HOME"
+    );
+}
+
+#[test]
+fn other_shells_are_left_as_they_are() {
+    for name in ["fish", "sh", "nu", "zsh-5.9"] {
+        let mut command = command_for(&fake_shell(&format!("other-{name}"), name));
+        command.env("PROMPT_COMMAND", "history -a");
+        let before = command.clone();
+        hook(&mut command);
+        assert_eq!(command, before, "{name}");
+    }
+}
+
+#[test]
+fn startup_files_are_written_where_missing_or_changed_and_otherwise_left_alone() {
+    let dir = crate::test_support::dir("shell-write").join("deep/zsh");
+    write(&dir).unwrap();
+    for (name, text) in ZSH {
+        assert_eq!(fs::read_to_string(dir.join(name)).unwrap(), text, "{name}");
+    }
+    fs::write(dir.join(".zshrc"), "changed").unwrap();
+    let old = std::time::SystemTime::UNIX_EPOCH;
+    let zshenv = dir.join(".zshenv");
+    (fs::File::options().write(true).open(&zshenv).unwrap())
+        .set_modified(old)
+        .unwrap();
+    write(&dir).unwrap();
+    assert_eq!(
+        fs::read_to_string(dir.join(".zshrc")).unwrap(),
+        ZSH[2].1,
+        "written again"
+    );
+    let modified = fs::metadata(&zshenv).unwrap().modified().unwrap();
+    assert_eq!(modified, old, "an unchanged file isn't touched");
+}
+
+#[test]
+fn zsh_startup_files_go_in_the_tests_own_settings_folder() {
+    let dir = zdotdir();
+    let tests = crate::test_support::dir("shell-zdotdir");
+    assert!(dir.ends_with("shell/zsh"), "{dir:?}");
+    assert!(
+        dir.starts_with(tests.parent().unwrap()),
+        "never the user's: {dir:?}"
+    );
 }
 
 #[cfg(unix)]
@@ -218,4 +322,180 @@ fn x_exits_unless_it_is_the_users_already() {
         assert_eq!(out, "alias x='exit'\n");
         assert_eq!(bash("alias x=xdg-open").unwrap(), "alias x='xdg-open'\n");
     }
+}
+
+/// Runs `git` in `dir` without the user's settings or hooks.
+fn git(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .args([
+            "-c",
+            "user.name=k",
+            "-c",
+            "user.email=k@k",
+            "-c",
+            "core.hooksPath=/dev/null",
+        ])
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap().trim().to_owned()
+}
+
+/// bash's PS1 once `branch.bash` has hooked `prompt` in `dir`, and what it shows there with
+/// bash 4.4 or later, else nothing.
+fn bash(prompt: &str, dir: &Path) -> Option<(String, String)> {
+    let script = "PS1=$KALIPSO_TEST_PROMPT; eval \"$KALIPSO_PROMPT\"; printf '%s\\0' \"$PS1\"; \
+        ((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 404)) && printf '%s' \"${PS1@P}\"; true";
+    let env = [("KALIPSO_PROMPT", BASH), ("KALIPSO_TEST_PROMPT", prompt)];
+    let out = run("bash", &["--norc", "--noprofile", "-c", script], dir, &env)?;
+    let (hooked, shown) = out.split_once('\0')?;
+    Some((hooked.to_owned(), visible(shown)))
+}
+
+#[cfg(unix)]
+#[test]
+fn without_a_branch_the_prompt_shows_the_commit() {
+    let dir = repo("detached");
+    git(
+        &dir,
+        &["commit", "-q", "--allow-empty", "--no-verify", "-m", "x"],
+    );
+    git(&dir, &["checkout", "-q", "--detach"]);
+    let commit = git(&dir, &["rev-parse", "--short", "HEAD"]);
+    let zsh = format!("{}\n_kalipso_branch\nprint -rn -- $_kalipso_b", ZSH[3].1);
+    if let Some(out) = run("zsh", &["-f", "-c", &zsh], &dir, &[]) {
+        assert_eq!(out, commit);
+    }
+    let bash = "eval \"$KALIPSO_PROMPT\"; printf %s \"$_kalipso_b\"";
+    if let Some(out) = run(
+        "bash",
+        &["--norc", "-c", bash],
+        &dir,
+        &[("KALIPSO_PROMPT", BASH)],
+    ) {
+        assert_eq!(out, commit);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_percent_in_the_branch_shows_as_itself_in_zsh() {
+    let dir = repo("percent");
+    git(&dir, &["symbolic-ref", "HEAD", "refs/heads/50%off"]);
+    let Some((_, shown)) = zsh("%~%# ", &dir) else {
+        eprintln!("no zsh: skipped");
+        return;
+    };
+    assert!(shown.ends_with(" [50%off]% "), "{shown}");
+}
+
+#[cfg(unix)]
+#[test]
+fn zsh_hooks_a_prompt_once_and_leaves_it_when_the_right_prompt_shows_git() {
+    let dir = repo("zsh-once");
+    let prompt = |setup: &str| {
+        let script = format!(
+            "{}\n{setup}\n_kalipso_branch\n_kalipso_branch\nprint -rn -- $PROMPT",
+            ZSH[3].1
+        );
+        run("zsh", &["-f", "-c", &script], &dir, &[])
+    };
+    let Some(twice) = prompt("PROMPT='%~%# '") else {
+        eprintln!("no zsh: skipped");
+        return;
+    };
+    let once = "%~${_kalipso_b:+ [}%F{13}${_kalipso_b}%f${_kalipso_b:+]}%# ";
+    assert_eq!(twice, once, "hooked once, its color given back after");
+    let right = prompt("PROMPT='%~%# '; RPROMPT='$(starship prompt --right)'").unwrap();
+    assert_eq!(right, "%~%# ", "the right prompt shows git already");
+    for dir_form in ["%/", "%d", "%c", "%C", "%.", "%3~", "%-1~"] {
+        let hooked = prompt(&format!("PROMPT='{dir_form} '")).unwrap();
+        assert!(
+            hooked.starts_with(&format!("{dir_form}${{_kalipso_b:+ [}}")),
+            "{hooked}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn bash_hooks_kalis_bracketed_prompt_and_leaves_prompts_it_cannot_place() {
+    let dir = repo("bash-kali");
+    let kali = r"┌──(\u㉿\h)-[\w]\n└─\$ ";
+    let Some((hooked, shown)) = bash(kali, &dir) else {
+        eprintln!("no bash: skipped");
+        return;
+    };
+    let expected = r"┌──(\u㉿\h)-[\w]${_kalipso_b:+-[}\[\e[95m\]${_kalipso_b}\[\e[39m\]${_kalipso_b:+]}\n└─\$ ";
+    assert_eq!(
+        hooked, expected,
+        "after a bracket, another; the default color after"
+    );
+    let folder = dir.file_name().unwrap().to_str().unwrap();
+    if !shown.is_empty() {
+        assert!(
+            shown.ends_with(&format!("{folder}]-[feat/x]\n└─$ ")),
+            "{shown}"
+        );
+    }
+    let (hooked, _) = bash(r"\W\$ ", &dir).unwrap();
+    assert_eq!(
+        hooked,
+        r"\W${_kalipso_b:+ [}\[\e[95m\]${_kalipso_b}\[\e[39m\]${_kalipso_b:+]}\$ "
+    );
+    for prompt in [
+        r"\u@\h \$ ",
+        r"\w $(__git_ps1)\$ ",
+        "$(starship prompt)",
+        expected,
+    ] {
+        assert_eq!(bash(prompt, &dir).unwrap().0, prompt, "{prompt}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn zsh_runs_the_users_own_startup_files_in_order_and_gives_zdotdir_back() {
+    let base = crate::test_support::dir("shell-chain");
+    let (kalipso, user, home) = (base.join("kalipso"), base.join("user"), base.join("home"));
+    write(&kalipso).unwrap();
+    fs::create_dir_all(&user).unwrap();
+    fs::create_dir_all(&home).unwrap();
+    for (name, word) in [
+        (".zshenv", "env"),
+        (".zprofile", "profile"),
+        (".zshrc", "rc"),
+        (".zlogin", "login"),
+    ] {
+        fs::write(user.join(name), format!("print -rn -- '{word} '\n")).unwrap();
+    }
+    let path = |dir: &Path| dir.to_str().unwrap().to_owned();
+    let env = [
+        ("ZDOTDIR", path(&kalipso)),
+        ("KALIPSO_USER_ZDOTDIR", path(&user)),
+        ("HOME", path(&home)),
+    ];
+    let env = env.each_ref().map(|(key, value)| (*key, value.as_str()));
+    let script =
+        r#"print -r -- "ZDOTDIR=$ZDOTDIR user=${KALIPSO_USER_ZDOTDIR-none} x=$aliases[x]""#;
+    let Some(out) = run("zsh", &["-l", "-i", "-c", script], &base, &env) else {
+        eprintln!("no zsh: skipped");
+        return;
+    };
+    let expected = format!(
+        "env profile rc login ZDOTDIR={} user=none x=exit\n",
+        path(&user)
+    );
+    assert_eq!(
+        out, expected,
+        "each of the user's files, then theirs is ZDOTDIR again"
+    );
 }

@@ -93,3 +93,7 @@ fn run(mut command: Command) -> io::Result<()> {
     }
     command.spawn().map(drop)
 }
+
+#[cfg(all(test, unix))]
+#[path = "../../tests/unit/desktop.rs"]
+mod tests;

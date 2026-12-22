@@ -209,6 +209,8 @@ impl vt100::Callbacks for Hooks {
                 self.reply.extend(b"\x1b]7501;?\x1b\\");
             }
             [b"7501", body] => self.report(body),
+            // vt100 drops a title its own `;` split, as in `make; make test`.
+            [b"0" | b"2", title @ ..] => self.set_window_title(screen, &title.join(&b';')),
             // A URL's own `;` splits it.
             [b"8", _, url @ ..] => self.hyperlink(screen, &url.join(&b';')),
             _ => {}

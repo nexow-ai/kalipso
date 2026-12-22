@@ -48,6 +48,10 @@ mod ui {
 #[path = "../tests/unit/support.rs"]
 mod test_support;
 
+#[cfg(test)]
+#[path = "../tests/unit/startup.rs"]
+mod tests;
+
 use std::io::{self, IsTerminal, stdout};
 use std::path::PathBuf;
 use std::process::ExitCode;
