@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.46.0](https://github.com/nexow-ai/kalipso/compare/v0.45.1...v0.46.0) (2026-12-22)
+
+### Features
+
+* **agents:** ask to continue the agents a crash or update interrupted ([8a83cbb](https://github.com/nexow-ai/kalipso/commit/8a83cbb85631b063163219f687209e585e33e795))
+* **site:** record the carry-on scene, which crashes and reopens the window ([6178005](https://github.com/nexow-ai/kalipso/commit/61780057f0d11520067b45c1b68563a6fe2b0c2f))
+* **site:** sell agents that carry on after a crash, a reboot or an update ([67aa3b1](https://github.com/nexow-ai/kalipso/commit/67aa3b13db45dbd4b1aeee965b8d3c02677fe736))
+
 ## [0.45.1](https://github.com/nexow-ai/kalipso/compare/v0.45.0...v0.45.1) (2026-12-22)
 
 ### Bug Fixes
