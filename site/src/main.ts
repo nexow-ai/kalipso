@@ -526,7 +526,7 @@ function github<T>(path: string): Promise<T> {
 const release = github<Release>('/releases/latest');
 const ticker = $('#ticker')!;
 const tick = (pairs: [string, string][]) => (ticker.innerHTML = pairs.map(([k, v]) => `<span>${k} <b>${esc(v)}</b></span>`).join(''));
-const always: [string, string][] = [['AGENTS', '12'], ['LANGUAGES', '180+'], ['THEMES', String(themeRows.length)], ['LICENSE', 'MIT'], ['BUILT WITH', 'Rust · Ratatui · WezTerm']];
+const always: [string, string][] = [['AGENTS', document.body.dataset.agents ?? ''], ['LANGUAGES', '180+'], ['THEMES', String(themeRows.length)], ['LICENSE', 'MIT'], ['BUILT WITH', 'Rust · Ratatui · WezTerm']];
 tick(always);
 release.then(
   (rel) => {

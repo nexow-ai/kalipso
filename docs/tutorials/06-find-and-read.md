@@ -63,7 +63,8 @@ PNG, JPEG, GIF, WebP, BMP and ICO files open as pictures, fitted to the pane, wi
 underneath. WezTerm, which is the Kalipso window, kitty, iTerm2 and terminals with sixel show real
 pixels, and others draw them in half-height blocks.
 
-Everything else opens as code, highlighted in over 180 languages and file formats. More in
+PDFs open a page at a time, and videos play, sound and all. Other text files open as code,
+highlighted in over 180 languages and file formats. More in
 [Languages, previews and images](../editor.md#languages-previews-and-images).
 
 Next: [Several projects in one window](07-projects-in-tabs.md).

@@ -15,9 +15,10 @@ and commit messages, pull requests and reviews need [Claude Code](https://claude
 ## Changes
 
 Changes lists the changed files in sections, as VS Code does: merge conflicts (`!`), staged and
-changed. Each row shows the file's name, its folder dimmed, the lines added and removed, and a status
-letter: `M` modified, `A` added, `D` deleted, `R` renamed, `U` untracked. The first row counts the
-files, or the chosen ones, with their total lines.
+changed. A file with both staged and unstaged edits shows once, under changed. Each row shows the
+file's name, its folder dimmed, the lines added and removed, and a status letter: `M` modified, `A`
+added, `D` deleted, `R` renamed, `U` untracked. The first row counts the files, or the chosen ones,
+with their total lines.
 
 | Key | Action |
 |---|---|
@@ -74,7 +75,8 @@ staged.
 
 `P` asks which branch to merge the current one into, or uses the compared branches, and Claude
 writes a Conventional title and a body with Summary, Changes and Testing sections. After you check
-it, `y` pushes the branch to `origin` and opens the pull request with `gh`.
+it, `y` pushes the branch to `origin` and opens the pull request with `gh`. A compared branch that's
+already a remote one, such as `origin/feature`, isn't pushed: the pull request opens from it.
 
 `r` opens a Claude Code tab that reviews the chosen changes, a commit, or the compared branches, for
 bugs, edge cases, security problems and improvements. It only reports; ask it to fix what it finds.

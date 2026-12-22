@@ -30,10 +30,10 @@ Alt+Z  Zoom the focused pane, and back
 
 Dragging a border with the mouse works too, and in the Kalipso window it's the way, as
 Alt+Shift+arrows split the window there. **Layout ▴** in the footer hides or shows the Explorer and
-Terminal panes and picks a layout: default (which also brings back hidden panes and ends a zoom),
-wide editor, wide terminal, or editor and terminal half each. In the Kalipso window it also sets the
-window's opacity, from 40% to 100% (70% by default). It also chooses whether the Explorer shows
-dotfiles and ignored files, and whether the footer shows market quotes.
+Terminal panes and picks a layout: default, wide editor, wide terminal, or editor and terminal half
+each, without the Explorer. Each layout ends a zoom and brings back the panes it uses. In the
+Kalipso window it also sets the window's opacity, from 40% to 100% (70% by default). It also chooses
+whether the Explorer shows dotfiles and ignored files, and whether the footer shows market quotes.
 
 ## Follow the markets
 

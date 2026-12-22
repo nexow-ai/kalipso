@@ -103,7 +103,7 @@ ${o.canonical ? `<link rel="canonical" href="${o.canonical}">
 <script>document.documentElement.classList.add('js');try{const v=JSON.parse(localStorage.getItem('kalipso.vars')||'{}');for(const k in v)document.documentElement.style.setProperty('--'+k,v[k])}catch{}</script>
 ${scripts}
 </head>
-<body class="${o.bodyClass}" data-root="${root}" data-version="${f.version}">
+<body class="${o.bodyClass}" data-root="${root}" data-version="${f.version}" data-agents="${f.agents.length - 1}">
 <a class="skip" href="#main">Skip to content</a>
 <header class="bar">
   <a class="brand" href="${root}" aria-label="Kalipso home"><img src="${root}logo.svg" alt="" width="20" height="20"><b>&gt;_</b> kalipso</a>

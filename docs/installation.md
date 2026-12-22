@@ -1,6 +1,8 @@
 # Installation
 
-Once installed, Kalipso keeps itself up to date: see [Updates](installation.md#updates).
+Kalipso comes as two programs: **Kalipso**, the desktop window, and **kalipso-cli**, the IDE itself,
+which also runs in any terminal on its own. One command installs them on Linux, macOS or Windows,
+and from then on they keep themselves up to date: see [Updates](installation.md#updates).
 
 ## Kalipso (desktop)
 

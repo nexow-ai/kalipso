@@ -7,6 +7,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Kalipso } from './record.ts';
 
+/** How many themes kalipso-cli has, counted as build.ts counts them for the site. */
+const THEMES = readFileSync(join(import.meta.dirname, '../src/ui/theme.rs'), 'utf8').match(/\("[^"]+", "#\w{6}", "#\w{6}", "#\w{6}"\)/g)?.length;
+
 type Block = { text: string } | { tool: string; input: object };
 /**
  * Claude's answer to a message matching `ask`: the first turn, then one per tool result. `json` answers
@@ -662,7 +665,7 @@ export const SCENES: Scene[] = [
     mouse: true,
     async run(k) {
       k.chapter('pick-a-theme');
-      k.say('Theme ▴', 'Ten themes, each a preview as you move');
+      k.say('Theme ▴', `${THEMES} themes, each a preview as you move`);
       await k.click('Theme ▴');
       await k.wait(1.6);
       for (let i = 0; i < 6; i++) k.key('Down'), await k.wait(1.1);
@@ -681,8 +684,13 @@ export const SCENES: Scene[] = [
       await k.wait(2.2);
       await k.click('Layout: wide terminal');
       await k.wait(2.2);
-      await k.click('Show market quotes in the footer');
-      await k.wait(3);
+      // In the Kalipso window the list runs past the screen, so type to find the row.
+      k.say('"market"', 'Type to filter the list, as in every popover');
+      await k.type('market', 110);
+      await k.wait(1);
+      await k.press('Enter', 'Show market quotes in the footer', 'Return', 3);
+      for (let i = 0; i < 6; i++) k.key('BackSpace'), await k.wait(0.08);
+      await k.wait(0.6);
       await k.click('Layout: default');
       await k.wait(1.6);
       k.key('Escape');
@@ -806,8 +814,10 @@ export const SCENES: Scene[] = [
       k.say('Claude ▴', 'Suggest code as you type: off until you turn it on');
       await k.click('Claude ▴');
       await k.wait(1.6);
-      await k.click('Suggest code as you type');
-      await k.wait(1.4);
+      // In the Kalipso window the list runs past the screen, so type to find the row.
+      await k.type('suggest', 110);
+      await k.wait(0.8);
+      await k.press('Enter', 'Turn it on', 'Return', 1.4);
       k.key('Escape');
       k.say('Click', 'Back to the editor');
       await k.click('pub fn table');
@@ -908,9 +918,71 @@ export const SCENES: Scene[] = [
       if (k.focus() !== '0') throw new Error(`Ctrl+Shift+1 went to pane ${k.pane}`);
       k.chapter('close-a-project');
       await altgr(k, '3', '3', 'Back to lighthouse', 2);
-      await k.press('Ctrl+Q', 'Quit its kalipso-cli', 'ctrl+q', 1.6);
+      await k.press('Ctrl+Q', 'Quit: with other project tabs open, it asks what to quit', 'ctrl+q', 1.6);
+      await k.press('Enter', 'This tab', 'Return', 1.6);
       await k.press('y', 'Yes: its tab closes, and the others stay', 'y', 1);
       await k.until(() => k.focus() !== '2', 10);
+      await k.wait(3);
+    },
+  },
+  {
+    name: 'tab-menus',
+    mouse: true,
+    setup(root) {
+      sibling(root, 'harbor', {
+        'README.md': '# harbor\n\nBerths and arrivals for a small port, as a web page.\n',
+        'src/berths.ts': 'export type Berth = { name: string; length: number };\n\nexport const berths: Berth[] = [\n  { name: "North quay", length: 120 },\n  { name: "Fish dock", length: 40 },\n];\n',
+      });
+    },
+    async run(k) {
+      k.chapter('right-click-an-editor-tab');
+      await openFile(k, 'tide', 'Open two files');
+      await openFile(k, 'wave', 'And another');
+      k.say('Right-click', "On the first file's tab: its menu, with each row's keys");
+      await k.click('tide.rs', 0, '3');
+      await k.wait(2.6);
+      k.poster();
+      k.say('"close"', 'Type to filter the menu, as in every popover');
+      await k.type('close', 110);
+      await k.wait(1);
+      await k.press('Enter', 'Close: the tab goes', 'Return', 1.8);
+      await k.press('Alt+Shift+T', 'Reopen the tab closed last: the file comes back at its cursor', 'alt+shift+t', 2.2);
+      await k.press('Alt+Shift+D', 'Duplicate: a copy of the file beside it, in a new tab', 'alt+shift+d', 2.6);
+      await k.press('Alt+W', 'Close the copy’s tab', 'alt+w', 1.6);
+      k.chapter('right-click-a-terminal-tab');
+      k.say('Right-click', 'On the Claude Code tab: the same menu');
+      await k.click('1 Claude Code', 0, '3');
+      await k.wait(1.8);
+      k.say('"new"', 'New tab');
+      await k.type('new', 110);
+      await k.wait(0.6);
+      await k.press('Enter', 'It asks what to run', 'Return', 1.8);
+      await k.press('1', 'A plain terminal', '1', 1.6);
+      k.say('Right-click', 'On its tab');
+      await k.click('2 terminal', 0, '3');
+      await k.wait(1.8);
+      k.say('"duplicate"', 'Duplicate');
+      await k.type('duplicate', 90);
+      await k.wait(0.8);
+      await k.press('Enter', 'A new terminal in the same folder, after the last tab', 'Return', 2);
+      await k.press('Alt+W', 'Close it', 'alt+w', 1.4);
+      await k.press('Alt+Shift+T', 'Back again, with its name, in the folder it was in', 'alt+shift+t', 2.4);
+      k.chapter('right-click-a-project-tab');
+      await openTab(k, 'harbor', 'A second project, in a new project tab');
+      await k.wait(1.5);
+      k.say('Right-click', 'On project tab 1: its menu acts on that tab, though harbor is in front');
+      await k.click('1: tides', 0, '3');
+      await k.wait(2.4);
+      k.say('"rename"', 'Rename');
+      await k.type('rename', 110);
+      await k.wait(0.8);
+      await k.press('Enter', 'Type a name for the tab', 'Return', 1);
+      await k.type('tide table', 90);
+      await k.wait(0.6);
+      await k.press('Enter', 'Enter: the tab takes it', 'Return', 2.4);
+      k.chapter('drag-tabs-into-place');
+      k.say('Drag', 'Drag a project tab onto another: it takes that place');
+      await k.drag('2: harbor', '1: tide table');
       await k.wait(3);
     },
   },
@@ -994,7 +1066,7 @@ export const SCENES: Scene[] = [
       await k.press('Alt+T', 'Twelve coding agents, side by side', 'alt+t', 3);
       k.key('Escape');
       await k.wait(0.5);
-      k.say('Theme ▴', 'Ten themes');
+      k.say('Theme ▴', `${THEMES} themes`);
       await k.click('Theme ▴');
       await k.wait(1);
       for (let i = 0; i < 4; i++) k.key('Down'), await k.wait(0.9);
