@@ -7,6 +7,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Kalipso } from './record.ts';
 
+/** How many themes kalipso-cli has, counted as build.ts counts them for the site. */
+const THEMES = readFileSync(join(import.meta.dirname, '../src/ui/theme.rs'), 'utf8').match(/\("[^"]+", "#\w{6}", "#\w{6}", "#\w{6}"\)/g)?.length;
+
 type Block = { text: string } | { tool: string; input: object };
 /**
  * Claude's answer to a message matching `ask`: the first turn, then one per tool result. `json` answers
@@ -662,7 +665,7 @@ export const SCENES: Scene[] = [
     mouse: true,
     async run(k) {
       k.chapter('pick-a-theme');
-      k.say('Theme ▴', 'Ten themes, each a preview as you move');
+      k.say('Theme ▴', `${THEMES} themes, each a preview as you move`);
       await k.click('Theme ▴');
       await k.wait(1.6);
       for (let i = 0; i < 6; i++) k.key('Down'), await k.wait(1.1);
@@ -681,8 +684,13 @@ export const SCENES: Scene[] = [
       await k.wait(2.2);
       await k.click('Layout: wide terminal');
       await k.wait(2.2);
-      await k.click('Show market quotes in the footer');
-      await k.wait(3);
+      // In the Kalipso window the list runs past the screen, so type to find the row.
+      k.say('"market"', 'Type to filter the list, as in every popover');
+      await k.type('market', 110);
+      await k.wait(1);
+      await k.press('Enter', 'Show market quotes in the footer', 'Return', 3);
+      for (let i = 0; i < 6; i++) k.key('BackSpace'), await k.wait(0.08);
+      await k.wait(0.6);
       await k.click('Layout: default');
       await k.wait(1.6);
       k.key('Escape');
@@ -806,8 +814,10 @@ export const SCENES: Scene[] = [
       k.say('Claude ▴', 'Suggest code as you type: off until you turn it on');
       await k.click('Claude ▴');
       await k.wait(1.6);
-      await k.click('Suggest code as you type');
-      await k.wait(1.4);
+      // In the Kalipso window the list runs past the screen, so type to find the row.
+      await k.type('suggest', 110);
+      await k.wait(0.8);
+      await k.press('Enter', 'Turn it on', 'Return', 1.4);
       k.key('Escape');
       k.say('Click', 'Back to the editor');
       await k.click('pub fn table');
@@ -908,7 +918,8 @@ export const SCENES: Scene[] = [
       if (k.focus() !== '0') throw new Error(`Ctrl+Shift+1 went to pane ${k.pane}`);
       k.chapter('close-a-project');
       await altgr(k, '3', '3', 'Back to lighthouse', 2);
-      await k.press('Ctrl+Q', 'Quit its kalipso-cli', 'ctrl+q', 1.6);
+      await k.press('Ctrl+Q', 'Quit: with other project tabs open, it asks what to quit', 'ctrl+q', 1.6);
+      await k.press('Enter', 'This tab', 'Return', 1.6);
       await k.press('y', 'Yes: its tab closes, and the others stay', 'y', 1);
       await k.until(() => k.focus() !== '2', 10);
       await k.wait(3);
@@ -994,7 +1005,7 @@ export const SCENES: Scene[] = [
       await k.press('Alt+T', 'Twelve coding agents, side by side', 'alt+t', 3);
       k.key('Escape');
       await k.wait(0.5);
-      k.say('Theme ▴', 'Ten themes');
+      k.say('Theme ▴', `${THEMES} themes`);
       await k.click('Theme ▴');
       await k.wait(1);
       for (let i = 0; i < 4; i++) k.key('Down'), await k.wait(0.9);

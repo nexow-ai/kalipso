@@ -1,10 +1,10 @@
 {
-  "duration": 77.2,
+  "duration": 102.8,
   "chapters": {
-    "pick-a-theme": 0.1,
-    "shape-the-panes": 13.6,
-    "turn-on-a-language-server": 34.5,
-    "choose-claudes-model-and-effort": 67.2,
-    "updates": 71.2
+    "pick-a-theme": 0.3,
+    "shape-the-panes": 23,
+    "turn-on-a-language-server": 48,
+    "choose-claudes-model-and-effort": 91.7,
+    "updates": 96.5
   }
 }
