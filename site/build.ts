@@ -216,7 +216,7 @@ function resolve(href: string) {
   const page = byMd.get(url.pathname.replace(/^\/docs\//, ''));
   if (page) return ctx.root + page.url + url.hash;
   if (!existsSync(join(REPO, decodeURIComponent(url.pathname)))) missing.push(`docs/${ctx.src} → ${href}`);
-  return `${GITHUB}/blob/main${url.pathname}${url.hash}`;
+  return `${GITHUB}/${url.pathname.endsWith('/') ? 'tree' : 'blob'}/main${url.pathname}${url.hash}`;
 }
 
 const COMMENT: Record<string, string> = { sh: '#', bash: '#', powershell: '#', tmux: '#', lua: '--', toml: '#' };
