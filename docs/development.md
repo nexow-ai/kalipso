@@ -118,7 +118,7 @@ and extensions.
 
 ```sh
 tests/run.sh                        # the next four; name suites (unit, integration, e2e, install) for fewer
-cargo test --bins                   # unit: tests/unit/<module>.rs, offline
+cargo test --workspace --bins       # unit: tests/unit/<module>.rs, the Kalipso program's included, offline
 cargo test --test integration       # the real binary in a pseudo-terminal, with a fake HOME and claude,
                                     # and the test acting as Claude Code on the IDE socket
 tests/e2e/e2e.sh                    # builds, then drives the debug binary in an isolated tmux, with
