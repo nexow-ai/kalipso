@@ -380,7 +380,24 @@ function tabs.move(window, tab, place)
   window:perform_action(act.MoveTab(place), tab:active_pane())
 end
 
+-- Every window opens full screen, as base.lua's Alt+Enter has it: maximized, which keeps the
+-- desktop's bars and the window's opacity. Alt+Enter makes it small, and full screen again.
+local small = {} -- By window: false once filled, true once made small.
+for _, key in ipairs(config.keys) do
+  if key.key == 'Enter' and key.mods == 'ALT' then
+    key.action = wezterm.action_callback(function(window)
+      local id = window:window_id()
+      if small[id] then window:maximize() else window:restore() end
+      small[id] = not small[id]
+    end)
+  end
+end
+
 wezterm.on('update-status', function(window, pane)
+  if small[window:window_id()] == nil then
+    small[window:window_id()] = false
+    window:maximize()
+  end
   follow(window, pane)
   remember()
   -- WezTerm only runs update-status again, a second later, once a status is set.
@@ -419,7 +436,7 @@ wezterm.on('user-var-changed', function(window, pane, name, value)
       tabs[what](window, tab, tonumber(place))
     end
   elseif what == 'fullscreen' then
-    -- Whatever Alt+Enter does in base.lua: fills the screen, or makes the window small again.
+    -- Whatever Alt+Enter does: makes the window small, or fills the screen again.
     for _, key in ipairs(config.keys) do
       if key.key == 'Enter' and key.mods == 'ALT' then
         window:perform_action(key.action, pane)
