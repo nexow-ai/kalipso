@@ -230,6 +230,7 @@ fn fake_term(input: Sender<Vec<u8>>) -> Term {
         last_output: Instant::now(),
         burst: None,
         guess: Status::Idle,
+        interrupted: None,
     }
 }
 
@@ -551,4 +552,62 @@ fn each_half_draws_its_tab_and_the_mouse_goes_to_the_one_under_it() {
     let row = draw(&mut terms);
     assert!(row(7).contains("What should this tab run?"), "{}", row(7));
     assert!(row(1).starts_with("above"), "each half keeps its tab");
+}
+
+#[test]
+fn an_interrupted_agent_is_told_to_continue_once_ready_and_only_if_the_user_says_so() {
+    let (tx, _rx) = mpsc::sync_channel(64);
+    let (input, sent) = mpsc::channel();
+    let mut terms = Terminals::new(std::env::temp_dir(), tx);
+    let mut term = fake_term(input);
+    term.interrupted = Some(Interrupted::Asking);
+    terms.tabs.push(Tab::Run(Box::new(term)));
+    assert_eq!(terms.interrupted(), 1);
+    assert!(
+        terms.saved().0[0].3,
+        "saved as working while it waits to hear"
+    );
+
+    let start = Instant::now();
+    let at = |seconds: f64| start + Duration::from_secs_f64(seconds);
+    terms.tick(at(10.0));
+    assert!(sent.try_recv().is_err(), "nothing before the user says yes");
+    terms.carry_on(true);
+    assert_eq!(terms.interrupted(), 0, "answered");
+    terms.tick(at(10.0));
+    assert!(
+        sent.try_recv().is_err(),
+        "nothing on screen yet: still starting"
+    );
+
+    let term = terms.tabs[0].term();
+    term.feed(b"\x1b]7501;state=blocked\x07> ");
+    term.last_output = start;
+    terms.tick(at(10.0));
+    assert!(sent.try_recv().is_err(), "not while it asks something");
+    let term = terms.tabs[0].term();
+    term.feed(b"\x1b]7501;state=idle\x07");
+    term.last_output = start;
+    terms.tick(at(1.0));
+    assert!(sent.try_recv().is_err(), "not while its output goes on");
+    terms.tick(at(10.0));
+    assert_eq!(sent.try_recv().unwrap(), CARRY_ON.as_bytes());
+    terms.tick(at(10.1));
+    assert!(
+        sent.try_recv().is_err(),
+        "Enter waits, so it isn't taken for a paste"
+    );
+    assert!(terms.saved().0[0].3);
+    terms.tick(at(10.5));
+    assert_eq!(sent.try_recv().unwrap(), b"\r");
+    assert!(!terms.saved().0[0].3, "told, and it says it's idle");
+    terms.tick(at(20.0));
+    assert!(sent.try_recv().is_err(), "told once");
+
+    // A no forgets it.
+    terms.tabs[0].term().interrupted = Some(Interrupted::Asking);
+    terms.carry_on(false);
+    terms.tick(at(30.0));
+    assert!(sent.try_recv().is_err());
+    assert!(!terms.saved().0[0].3);
 }
