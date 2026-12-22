@@ -149,6 +149,8 @@ Alt+T in the Terminal pane asks what to run in the new tab:
   and each other agent's first tab its last session, but Amp's, which starts a new thread.
 - **Agents that carry on.** Those that were working when Kalipso closed, by crash, reboot or update,
   get one question when it reopens: **y** types `continue` into each of them, in every project tab.
+- **See what each is doing.** A tab's mark says its agent is working (`●`), waits on you (`?`), has
+  finished (`✓`) or failed (`✗`), and the Kalipso window's project tabs show the same for theirs.
 - **Work on separate branches.** Give each agent a worktree, then compare their branches with
   yours, cherry-pick commits or have Claude review them in the Changes tab.
 
@@ -182,6 +184,14 @@ Of the agents, Claude Code goes furthest: it also connects to the editor.
 - `P` writes a pull request and opens it with `gh`. `r` opens a Claude tab that reviews the changes,
   a commit or two branches.
 
+### An Explorer like a file manager's
+
+- The project's tree with file icons and git marks, dotfiles shown and ignored files dimmed.
+- New, rename, duplicate, cut, copy and paste, from keys or a right-click menu, and drag rows onto a
+  folder to move them. Deleting goes to the system's Trash.
+- Drop files from your file manager on the window, and the focused pane takes them: the Explorer
+  moves them in, the editor opens them and the Terminal pane @-mentions them to the agent.
+
 ### An editor that keeps up
 
 - Undo and redo, find, go to line, Shift selection and the clipboard, as in VS Code.
@@ -212,7 +222,8 @@ Of the agents, Claude Code goes furthest: it also connects to the editor.
 In the Kalipso window, each tab is a project with its own kalipso-cli, files, editor and agents.
 Ctrl+Shift+T opens one on the welcome, and Ctrl+Tab, or tapping AltGr then ← / → or a number,
 switches between them. Alt+Shift+arrows split a terminal beside Kalipso, in the project's folder
-and theme.
+and theme. Close the window and it reopens every tab next time, each project with its files and
+Terminal tabs.
 
 ### It updates itself
 
@@ -242,7 +253,7 @@ Browse it at **<https://kalipso.sh/>**, or read the Markdown in [`docs/`](docs/)
 | [Settings and files](docs/configuration.md) | What's saved where, environment variables, network requests |
 | [Troubleshooting](docs/troubleshooting.md) | Alt keys, Shift+Enter, Claude's editor link, pictures, Windows |
 | [FAQ](docs/faq.md) | Short answers to what people ask first |
-| [Tutorials](docs/tutorials/) | Hands-on walks: a first session, commits, a team of agents, settings, asking in the editor, finding and reading, several projects in one window |
+| [Tutorials](docs/tutorials/) | Hands-on walks: a first session, commits, a team of agents, settings, asking in the editor, finding and reading, several projects in one window, tab menus, agents that carry on |
 | [Development](docs/development.md) | How it fits together, recipes for agents and keys, tests, releases, the website |
 
 ## Security
