@@ -10,7 +10,7 @@ suites=("$@")
 for suite in "${suites[@]}"; do
     echo "== $suite"
     case $suite in
-    unit) cargo test --locked --bins ;;
+    unit) cargo test --locked --workspace --bins ;;
     integration) cargo test --locked --test integration ;;
     install) tests/install/install.sh ;;
     e2e) tests/e2e/e2e.sh ;;

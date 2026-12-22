@@ -800,3 +800,7 @@ pub fn draw_modal(
     }
     (area, TabHits(hits), Default::default())
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/modal.rs"]
+mod tests;
