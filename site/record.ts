@@ -234,16 +234,32 @@ export class Kalipso {
     }
     throw new Error(`${key} never got there:\n${this.screen().join('\n')}`);
   }
-  /** Moves the pointer to the `nth` place the screen shows `what`, and clicks there. */
-  async click(what: string, nth = 0, button = '1') {
+  /** The pixel in the middle of the `nth` place the screen shows `what`. */
+  at(what: string, nth = 0) {
     const hits = this.screen().flatMap((line, row) => [...line.matchAll(new RegExp(what.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'))].map((m) => ({ row, col: [...line.slice(0, m.index)].length })));
     const hit = hits.at(nth);
     if (!hit) throw new Error(`no ${what} on screen:\n${this.screen().join("\n")}`);
     const { w, h, x, y } = this.cell;
-    const to = [Math.round(x + (hit.col + [...what].length / 2) * w), Math.round(y + (hit.row + 0.5) * h)];
-    this.xdo('mousemove', String(to[0]), String(to[1]));
+    return [Math.round(x + (hit.col + [...what].length / 2) * w), Math.round(y + (hit.row + 0.5) * h)].map(String);
+  }
+  /** Moves the pointer to the `nth` place the screen shows `what`, and clicks there. */
+  async click(what: string, nth = 0, button = '1') {
+    this.xdo('mousemove', ...this.at(what, nth));
     await sleep(0.35);
     this.xdo('click', button);
+  }
+  /** Drags the `nth` `from` on the screen onto the first `to`, slowly enough to see. */
+  async drag(from: string, to: string, nth = 0) {
+    const [a, b] = [this.at(from, nth), this.at(to)];
+    this.xdo('mousemove', ...a);
+    await sleep(0.35);
+    this.xdo('mousedown', '1');
+    for (let i = 1; i <= 8; i++) {
+      this.xdo('mousemove', String(Math.round(+a[0] + ((+b[0] - +a[0]) * i) / 8)), String(Math.round(+a[1] + ((+b[1] - +a[1]) * i) / 8)));
+      await sleep(0.06);
+    }
+    await sleep(0.3);
+    this.xdo('mouseup', '1');
   }
 }
 

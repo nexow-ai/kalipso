@@ -926,6 +926,67 @@ export const SCENES: Scene[] = [
     },
   },
   {
+    name: 'tab-menus',
+    mouse: true,
+    setup(root) {
+      sibling(root, 'harbor', {
+        'README.md': '# harbor\n\nBerths and arrivals for a small port, as a web page.\n',
+        'src/berths.ts': 'export type Berth = { name: string; length: number };\n\nexport const berths: Berth[] = [\n  { name: "North quay", length: 120 },\n  { name: "Fish dock", length: 40 },\n];\n',
+      });
+    },
+    async run(k) {
+      k.chapter('right-click-an-editor-tab');
+      await openFile(k, 'tide', 'Open two files');
+      await openFile(k, 'wave', 'And another');
+      k.say('Right-click', "On the first file's tab: its menu, with each row's keys");
+      await k.click('tide.rs', 0, '3');
+      await k.wait(2.6);
+      k.poster();
+      k.say('"close"', 'Type to filter the menu, as in every popover');
+      await k.type('close', 110);
+      await k.wait(1);
+      await k.press('Enter', 'Close: the tab goes', 'Return', 1.8);
+      await k.press('Alt+Shift+T', 'Reopen the tab closed last: the file comes back at its cursor', 'alt+shift+t', 2.2);
+      await k.press('Alt+Shift+D', 'Duplicate: a copy of the file beside it, in a new tab', 'alt+shift+d', 2.6);
+      await k.press('Alt+W', 'Close the copy’s tab', 'alt+w', 1.6);
+      k.chapter('right-click-a-terminal-tab');
+      k.say('Right-click', 'On the Claude Code tab: the same menu');
+      await k.click('1 Claude Code', 0, '3');
+      await k.wait(1.8);
+      k.say('"new"', 'New tab');
+      await k.type('new', 110);
+      await k.wait(0.6);
+      await k.press('Enter', 'It asks what to run', 'Return', 1.8);
+      await k.press('1', 'A plain terminal', '1', 1.6);
+      k.say('Right-click', 'On its tab');
+      await k.click('2 terminal', 0, '3');
+      await k.wait(1.8);
+      k.say('"duplicate"', 'Duplicate');
+      await k.type('duplicate', 90);
+      await k.wait(0.8);
+      await k.press('Enter', 'A new terminal in the same folder, after the last tab', 'Return', 2);
+      await k.press('Alt+W', 'Close it', 'alt+w', 1.4);
+      await k.press('Alt+Shift+T', 'Back again, with its name, in the folder it was in', 'alt+shift+t', 2.4);
+      k.chapter('right-click-a-project-tab');
+      await openTab(k, 'harbor', 'A second project, in a new project tab');
+      await k.wait(1.5);
+      k.say('Right-click', 'On project tab 1: its menu acts on that tab, though harbor is in front');
+      await k.click('1: tides', 0, '3');
+      await k.wait(2.4);
+      k.say('"rename"', 'Rename');
+      await k.type('rename', 110);
+      await k.wait(0.8);
+      await k.press('Enter', 'Type a name for the tab', 'Return', 1);
+      await k.type('tide table', 90);
+      await k.wait(0.6);
+      await k.press('Enter', 'Enter: the tab takes it', 'Return', 2.4);
+      k.chapter('drag-tabs-into-place');
+      k.say('Drag', 'Drag a project tab onto another: it takes that place');
+      await k.drag('2: harbor', '1: tide table');
+      await k.wait(3);
+    },
+  },
+  {
     name: 'carry-on',
     welcome: true,
     config: { theme: 'Northern Lights', accent: 'Magenta' },
