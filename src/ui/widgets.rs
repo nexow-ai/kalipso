@@ -165,3 +165,7 @@ pub fn action_row(titles: &[&str], area: Rect) -> (Line<'static>, TabHits) {
     }
     (line, TabHits(hits))
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/widgets.rs"]
+mod tests;
