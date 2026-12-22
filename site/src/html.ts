@@ -151,7 +151,7 @@ const LEGAL: [Icon, string, string][] = [
 /** The bottom of every page but the docs': where to go next, the fine print, and who made it. */
 function siteFooter(f: Facts, root: string) {
   const cols: [string, [Icon, string, string][]][] = [
-    ['Product', [['play', 'Tour', '#tour'], ['users', 'Agents', '#agents'], ['palette', 'Themes', '#themes'], ['download', 'Install', 'install/'], ['tag', 'Changelog', 'changelog/']]],
+    ['Product', [['play', 'Tour', '#tour'], ['users', 'Agents', '#agents'], ['refresh', 'Carry on', '#carry-on'], ['palette', 'Themes', '#themes'], ['download', 'Install', 'install/'], ['tag', 'Changelog', 'changelog/']]],
     ['Learn', [['book', 'Docs', 'docs/'], ['terminal', 'Tutorials', 'tutorials/'], ['question', 'FAQ', 'docs/faq/'], ['buoy', 'Troubleshooting', 'docs/troubleshooting/']]],
     ['Project', [['github', 'GitHub', GITHUB], ['download', 'Releases', `${GITHUB}/releases`], ['columns', 'Compare', 'compare/'], ['shield', 'Security', 'security/']]],
     ['Legal', [['scale', 'License', 'license/'], ['lock', 'Privacy', 'privacy/']]],
@@ -499,7 +499,7 @@ export function home(f: Facts, root: string) {
     <p class="boot" aria-hidden="true"><span id="boot"></span><em class="cursor"></em></p>
     <h1 class="title">Kalipso</h1>
     <p class="lede">The multi-agent IDE that lives in your terminal.</p>
-    <p class="sub">Files, an editor, git and every coding agent you use, side by side: <b>Claude Code</b>, <b>Codex</b>, <b>Antigravity CLI</b>, <b>OpenCode</b>, <b>Copilot CLI</b> and seven more. Run as many sessions as you like, each with its own model and skills.</p>
+    <p class="sub">Files, an editor, git and every coding agent you use, side by side: <b>Claude Code</b>, <b>Codex</b>, <b>Antigravity CLI</b>, <b>OpenCode</b>, <b>Copilot CLI</b> and seven more. Run as many sessions as you like, each with its own model and skills, and get every one back to work after a crash.</p>
   </div>
   <div class="island" id="install">
     ${installer('hero')}
@@ -557,14 +557,29 @@ export function home(f: Facts, root: string) {
   </ul>
 </section>
 
+<section class="block" id="carry-on">
+  <b class="ptitle"><span>3</span> carry on</b>
+  <header class="head"><h2>Crash. Reboot. Update.<br>Your agents carry on.</h2><p>Five projects, a dozen agents mid-task, and the machine goes down. Elsewhere that's an afternoon of finding sessions and retyping prompts. Kalipso saves which agents are at work as they go, so when it opens again every project is back with its tabs and conversations, and one question puts every interrupted agent back to work.</p></header>
+  <figure class="video clip">
+    <video src="${root}videos/carry-on.mp4" poster="${root}videos/carry-on.webp" width="1600" height="900" autoplay muted loop playsinline preload="metadata" aria-label="Agents at work in several projects, the Kalipso window closed as by a crash, reopened, and every agent told to continue"></video>
+    <figcaption><span>${icon('play')}The real window: agents in four projects, closed mid-task, back at work after one key.</span><a href="${root}tutorials/carry-on/">The tutorial →</a></figcaption>
+  </figure>
+  <ul class="pillars">
+    <li data-reveal><b>${icon('shield')}crash</b>A crash, a power cut, or the system ending the window when memory runs low. Kalipso saved which agents were working as they worked, not when it closed, so nothing waits on a clean exit.</li>
+    <li data-reveal><b>${icon('refresh')}reboot</b>Open Kalipso again and every project tab is back, in order, with its files and Terminal tabs. Each Claude tab is in its own conversation, and every other agent in its last session.</li>
+    <li data-reveal><b>${icon('download')}update</b>An update closes the window with all its tabs and opens them in the new version. Say yes to it in the middle of a task: your agents keep going on the other side.</li>
+    <li data-reveal><b>${icon('layers')}one answer</b>“5 agents were interrupted in kalipso, api and web. Tell them to continue?” <kbd>y</kbd> in any tab types <code>continue</code> into each one, in every project, once it’s ready.</li>
+  </ul>
+</section>
+
 <section class="block" id="themes">
-  <b class="ptitle"><span>3</span> themes</b>
+  <b class="ptitle"><span>4</span> themes</b>
   <header class="head"><h2>${f.themes.length} themes.<br>Try one on.</h2><p>The Kalipso window’s ${f.themes.length} themes, ${f.themes.filter((t) => t.grad).length} of them gradients, also in kalipso-cli’s Theme popover, where they recolor Claude Code and your shells too. Hover to preview this page, click to keep it.</p></header>
   <div class="tgrid" id="tgrid">${themeCards(f)}</div>
 </section>
 
 <section class="block" id="features">
-  <b class="ptitle"><span>4</span> features</b>
+  <b class="ptitle"><span>5</span> features</b>
   <header class="head"><h2>Everything,<br>in reach.</h2><p>What VS Code and Cursor put in sidebars, Kalipso puts one Alt key away.</p></header>
   <div class="fgrid">
     ${features(f).map(([id, ic, title, text, art]) => `<article class="feature" data-reveal><b class="ptitle">${id}</b><pre aria-hidden="true">${art}</pre><h3>${icon(ic)}${title}</h3><p>${text}</p></article>`).join('')}
@@ -572,7 +587,7 @@ export function home(f: Facts, root: string) {
 </section>
 
 <section class="block" id="languages">
-  <b class="ptitle"><span>5</span> languages</b>
+  <b class="ptitle"><span>6</span> languages</b>
   <header class="head"><h2>Every language.<br>Read well.</h2><p>The editor highlights over ${LANGUAGE_COUNT} languages and file formats with bat’s grammars, in the colors of your theme, and knows files such as Dockerfile and Makefile by name. Markdown and SVG open as a preview you can flip to code, and images open as pictures.</p></header>
   <ul class="langs">${LANGUAGES.map((l) => `<li>${esc(l)}</li>`).join('')}<li class="more">and ${LANGUAGE_COUNT - LANGUAGES.length} more</li></ul>
   <ul class="pillars">
@@ -584,7 +599,7 @@ export function home(f: Facts, root: string) {
 </section>
 
 <section class="block" id="programs">
-  <b class="ptitle"><span>6</span> programs</b>
+  <b class="ptitle"><span>7</span> programs</b>
   <header class="head"><h2>Two programs,<br>one idea.</h2><p>Use them together, or bring kalipso-cli to the terminal you already love.</p></header>
   <div class="programs">
     <article data-reveal><h3>${icon('window')}Kalipso</h3><p>The desktop terminal: WezTerm with a curated config, ${f.themes.length} live-switchable themes, gradients included, and FiraCode Nerd Font. It opens kalipso-cli in the folder you start it from. Nothing else to install.</p>
@@ -595,7 +610,7 @@ export function home(f: Facts, root: string) {
 </section>
 
 <section class="block" id="credits">
-  <b class="ptitle"><span>7</span> credits</b>
+  <b class="ptitle"><span>8</span> credits</b>
   <header class="head"><h2>Built with<br>Ratatui &amp; WezTerm.</h2><p>Kalipso stands on two open-source projects, both MIT-licensed. Thank you to their authors and contributors.</p></header>
   <div class="programs credits">
     <article data-reveal><a href="https://ratatui.rs"><img src="${root}ratatui.svg" width="64" height="64" alt="Ratatui logo"></a><h3><a href="https://ratatui.rs">Ratatui</a></h3><p>The Rust library for terminal user interfaces. kalipso-cli draws every pane, tab, popover and the footer with it.</p><p class="links"><a href="https://ratatui.rs">ratatui.rs ↗</a> <a href="https://github.com/ratatui/ratatui">GitHub ↗</a></p></article>
