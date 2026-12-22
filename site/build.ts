@@ -348,7 +348,7 @@ function pages(): Page[] {
       const md = readFileSync(join(tdir, f), 'utf8');
       return { url: `tutorials/${f.slice(0, -3).replace(/^\d+-/, '')}/`, title: titled(f, md), file: f, src: `tutorials/${f}`, group: 'tutorials', summary: summary(md, `tutorials/${f}`), html: md, outline: [] };
     });
-  const index: Page = { url: 'tutorials/', title: 'Tutorials', file: 'index.md', src: '', group: 'tutorials', summary: '', html: '', outline: [] };
+  const index: Page = { url: 'tutorials/', title: 'Tutorials', file: 'index.md', src: '', group: 'tutorials', summary: `${tutorials.length} short, hands-on Kalipso tutorials: your first session, the git flow, coding agents side by side, themes, the editor's AI, projects in tabs, agents that carry on after a crash and more.`, html: '', outline: [] };
   const all = [...docs, index, ...tutorials];
   for (const p of all) if (p.src) byMd.set(p.src, p);
   for (const p of all) if (p.src) render(p, p.html);
@@ -448,7 +448,7 @@ function build() {
   deck('changelog/', 'Changelog', 'Every Kalipso release, newest first, with what changed.', changelog());
   for (const p of all) {
     const root = '../'.repeat(p.url.split('/').length - 1);
-    shell(p.url, { title: `${p.title} · Kalipso ${p.group}`, desc: p.summary || TAGLINE, tab: p.group, bodyClass: 'docs', body: ide(f, root, p, all) });
+    shell(p.url, { title: `${p.title} · Kalipso ${p.group}`, desc: brief(p.summary) || TAGLINE, tab: p.group, bodyClass: 'docs', body: ide(f, root, p, all) });
   }
   // A 404 that GitHub Pages serves from any depth, so it links absolutely.
   writeFileSync(
@@ -471,6 +471,17 @@ function build() {
   }
   checkLinks(written);
   return written.size + 1;
+}
+
+/** A meta description: whole sentences, as many as fit where search results cut it off. */
+function brief(text: string, max = 160) {
+  text = text.replace(/^>_ /, ''); // the logo's prompt, not words
+  let out = '';
+  for (const sentence of text.split(/(?<=[.!?])\s+/)) {
+    if ((out ? out.length + 1 : 0) + sentence.length > max) break;
+    out = out ? `${out} ${sentence}` : sentence;
+  }
+  return out || `${text.slice(0, max - 1).replace(/\s+\S*$/, '')}…`;
 }
 
 /** Every link between pages must land on a file, and on a heading when it names one. */
