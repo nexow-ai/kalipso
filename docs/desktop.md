@@ -15,8 +15,8 @@ It keeps its own copy of WezTerm and its config, so a WezTerm you already use is
   tutorials. On Windows the Start menu's Kalipso opens PowerShell.
 - From a shell: `kalipso [directory]`. It opens a new window there and gives the shell its prompt back.
 
-The window opens small. **Alt+Enter** makes it full screen, and pressing it again makes it small
-again. Full screen leaves the desktop's own bars, such as a top bar or taskbar, in view, so the window
+The window opens full screen. **Alt+Enter** makes it small, and pressing it again makes it full
+screen again. Full screen leaves the desktop's own bars, such as a top bar or taskbar, in view, so the window
 keeps the opacity set in the [Layout popover](cli.md#the-footer).
 
 When kalipso-cli installs an update, from any project tab, the window closes with all its tabs and
@@ -135,7 +135,7 @@ Alt+5 to Alt+0 still switch themes there. kalipso-cli's own keys are in
 | AltGr, then 1 … 9 | Project tab 1 to 9: tap AltGr, then the number. Held down, AltGr and a number still type their character, such as `@` |
 | Ctrl+Shift+1 … 9 | Project tab 1 to 8, and Ctrl+Shift+9 the last, on a US keyboard |
 | Alt+5 … Alt+0 | The window's themes 5 to 10 |
-| Alt+Enter | Full screen, and again back to the small window Kalipso opens as. Also in F1 and the **Layout** popover |
+| Alt+Enter | A small window, and again back to the full screen Kalipso opens as. Also in F1 and the **Layout** popover |
 | Alt+R | Name the tab, in place of its project; an empty name gives it back. Its number and its agents' marks stay |
 
 ## What's been tried
