@@ -108,6 +108,15 @@ fn main() -> ExitCode {
         .nth(1)
         .is_some_and(|arg| arg == "--shell")
     {
+        // A shell the window reopens, which was running a coding agent: it picks up its last
+        // session. SAFETY: no other thread has started yet.
+        let resume = std::env::var(shell::RESUME_VAR).ok();
+        unsafe {
+            std::env::remove_var(shell::RESUME_VAR);
+            if let Some(run) = resume.as_deref().and_then(claude::resume_command) {
+                std::env::set_var(shell::RUN_VAR, run);
+            }
+        }
         eprintln!("kalipso-cli: {}", shell::login());
         return ExitCode::FAILURE;
     }

@@ -1,6 +1,10 @@
 # kalipso-cli's, as ZDOTDIR for a terminal tab's zsh: your own .zshenv, then .zprofile and .zshrc
 # here run yours. The last one gives ZDOTDIR back and puts the git branch in your prompt.
 _kalipso_zdotdir=$ZDOTDIR
+# A shell the Kalipso window reopens: the command it runs once it's up, see .zshrc here. Taken
+# first, so the programs your own files start don't get it.
+_kalipso_run=$KALIPSO_RUN
+unset KALIPSO_RUN
 ZDOTDIR=${KALIPSO_USER_ZDOTDIR:-$HOME}
 [[ -r $ZDOTDIR/.zshenv ]] && source $ZDOTDIR/.zshenv
 KALIPSO_USER_ZDOTDIR=$ZDOTDIR
