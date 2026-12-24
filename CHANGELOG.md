@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.48.0](https://github.com/nexow-ai/kalipso/compare/v0.47.0...v0.48.0) (2026-12-24)
+
+### Features
+
+* **desktop:** resume the coding agent a reopened terminal was running ([cadf1f9](https://github.com/nexow-ai/kalipso/commit/cadf1f96caed708526ed54aaac023dd3dad8acd3))
+
+### Bug Fixes
+
+* **desktop:** reopen split terminals in their folders ([959151b](https://github.com/nexow-ai/kalipso/commit/959151b44d375f95c8fc158792eabbf0df82b84f))
+
 ## [0.47.0](https://github.com/nexow-ai/kalipso/compare/v0.46.0...v0.47.0) (2026-12-22)
 
 ### Features
