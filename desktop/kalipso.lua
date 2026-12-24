@@ -179,8 +179,9 @@ local welcome = {
 
 -- The tabs of Kalipso's windows, kept for its next start: kalipso-cli's `session::window_file`,
 -- next to its settings. A list of windows, each with its tabs and which one is active. A project
--- tab is kept by its folder, which its kalipso-cli tells, and a shell's by where it is. A tab on
--- the welcome isn't kept. kalipso-cli's Ctrl+Q reads it too, for the other tabs.
+-- tab is kept by its folder, which its kalipso-cli tells, and a shell's by where it is. A split
+-- tab also keeps its `layout`, each pane by the same. A tab on the welcome isn't kept.
+-- kalipso-cli's Ctrl+Q reads it too, for the other tabs.
 local config_home = os.getenv 'XDG_CONFIG_HOME'
 if not config_home or config_home == '' then
   config_home = wezterm.home_dir .. '/.config'
@@ -205,6 +206,45 @@ local function write(windows)
   end
 end
 
+-- How a tab's panes, each a box with where it is and its record, split it: a pane's record, or a
+-- `split` Right or Bottom between a `first` part and a `second` that has `size` of the room.
+-- WezTerm keeps a column or row between two panes. Nil where no line runs across them all, which
+-- splitting can't make.
+local function layout(boxes)
+  if #boxes == 1 then
+    return boxes[1].pane
+  end
+  for _, axis in ipairs { { 'left', 'width', 'Right' }, { 'top', 'height', 'Bottom' } } do
+    local at, size = axis[1], axis[2]
+    local from, to = math.huge, 0
+    for _, box in ipairs(boxes) do
+      from, to = math.min(from, box[at]), math.max(to, box[at] + box[size])
+    end
+    for _, edge in ipairs(boxes) do
+      local line, first, second, across = edge[at] + edge[size], {}, {}, false
+      for _, box in ipairs(boxes) do
+        if box[at] + box[size] <= line then
+          first[#first + 1] = box
+        elseif box[at] > line then
+          second[#second + 1] = box
+        else
+          across = true
+        end
+      end
+      local a = not across and #second > 0 and layout(first)
+      local b = a and layout(second)
+      if b then
+        local start = to
+        for _, box in ipairs(second) do
+          start = math.min(start, box[at])
+        end
+        local room = math.floor((to - start) / (to - from) * 100 + 0.5) / 100
+        return { split = axis[3], size = room, first = a, second = b }
+      end
+    end
+  end
+end
+
 -- Writes down the tabs as they are now, each with the title its tab shows and, for a project,
 -- what its agents are doing, for kalipso-cli to draw them. Run on status updates, about once a
 -- second, so a tab closed is dropped and the tabs a closed window had stay written.
@@ -218,22 +258,37 @@ local function remember()
   for _, window in ipairs(wezterm.mux.all_windows()) do
     local tabs, active = {}, 0
     for _, info in ipairs(window:tabs_with_info()) do
-      local tab, title
-      for _, pane in ipairs(info.tab:panes()) do
-        local vars = pane:get_user_vars()
+      local tab, title, boxes, focused = nil, nil, {}, nil
+      for _, each in ipairs(info.tab:panes_with_info()) do
+        local pane = each.pane
+        local vars, kept = pane:get_user_vars(), nil
         if (vars.KALIPSO_ROOT or '') ~= '' then
-          local unsaved = vars.KALIPSO_UNSAVED == '1'
-          tab = { pane = pane:pane_id(), root = vars.KALIPSO_ROOT, unsaved = unsaved, agents = vars.KALIPSO_AGENTS }
-          title = pane:get_title()
-        elseif vars.KALIPSO == '1' and not tab then
-          tab, title = { pane = pane:pane_id(), welcome = true }, pane:get_title()
+          kept = { root = vars.KALIPSO_ROOT }
+          if not (tab and tab.root) then
+            local unsaved = vars.KALIPSO_UNSAVED == '1'
+            tab = { pane = pane:pane_id(), root = vars.KALIPSO_ROOT, unsaved = unsaved, agents = vars.KALIPSO_AGENTS }
+            title = pane:get_title()
+          end
+        else
+          if vars.KALIPSO == '1' and not tab then
+            tab, title = { pane = pane:pane_id(), welcome = true }, pane:get_title()
+          end
+          local cwd = pane:get_current_working_dir()
+          kept = { cwd = cwd and cwd.file_path }
         end
+        if each.is_active then
+          kept.active, focused = true, { pane = pane, kept = kept }
+        end
+        boxes[#boxes + 1] = { left = each.left, top = each.top, width = each.width, height = each.height, pane = kept }
       end
       if not tab then
-        local pane = info.tab:active_pane()
-        local cwd = pane:get_current_working_dir()
-        tab, title = { pane = pane:pane_id(), cwd = cwd and cwd.file_path }, pane:get_title()
+        -- A shell's, by the one that has the focus, and its first pane, which stays as that moves.
+        local kept = focused and focused.kept or boxes[1].pane
+        tab = { pane = info.tab:panes()[1]:pane_id(), cwd = kept.cwd }
+        title = (focused and focused.pane or info.tab:active_pane()):get_title()
       end
+      -- Split panes, kept as they're laid out: the shells beside a project, and those of a shell's.
+      tab.layout = #boxes > 1 and layout(boxes) or nil
       local named = info.tab:get_title()
       tab.title = named ~= '' and named or title
       tabs[#tabs + 1] = tab
@@ -283,6 +338,51 @@ local function spawn_of(tab, fresh)
   return spawn
 end
 
+-- The pane of a tab's layout that its first pane opens.
+local function first_of(node)
+  while node.split do
+    node = node.first
+  end
+  return node
+end
+
+-- Splits `pane`, which runs the first pane of `node`, into the rest of `node`'s, as `remember`
+-- wrote them down. Gathers in `found` the pane that had the focus and the first kalipso-cli.
+local function grow(pane, node, fresh, found)
+  if not node.split then
+    found.active = node.active and pane or found.active
+    found.project = found.project or node.root and pane
+    return
+  end
+  local spawn = spawn_of(first_of(node.second), fresh) or { cwd = wezterm.home_dir }
+  spawn.direction, spawn.size = node.split, node.size
+  local new = pane:split(spawn)
+  grow(pane, node.first, fresh, found)
+  grow(new, node.second, fresh, found)
+end
+
+-- Opens a tab written down by `remember` through `open`, which spawns its first pane and returns
+-- what spawning a tab does, then splits it as it was. Returns the tab, its kalipso-cli's pane or
+-- else its first, and its window. Nil when its folder is gone.
+local function restore(tab, fresh, open)
+  local spawn = spawn_of(tab, fresh)
+  if spawn and tab.layout then
+    spawn = spawn_of(first_of(tab.layout), fresh) or { cwd = wezterm.home_dir }
+  end
+  if not spawn then
+    return nil
+  end
+  local new, pane, window = open(spawn)
+  local found = {}
+  if tab.layout then
+    grow(pane, tab.layout, fresh, found)
+    if found.active then
+      found.active:activate()
+    end
+  end
+  return new, found.project or pane, window
+end
+
 -- The tab that holds the pane `id`, and its kalipso-cli's pane if it runs a project.
 local function tab_of(id)
   for _, window in ipairs(wezterm.mux.all_windows()) do
@@ -329,12 +429,14 @@ local rename = act.PromptInputLine {
 -- the tab, which those that show something bring to the front first.
 local tabs = {}
 -- Ctrl+Shift+R: the tab closed last, with its project or in its folder.
-function tabs.reopen(window, tab)
+function tabs.reopen(window)
   while #closed > 0 do
     local kept = table.remove(closed)
-    local spawn = spawn_of(kept, kept.root and is_open(kept.root))
-    if spawn then
-      return window:perform_action(act.SpawnCommandInNewTab(spawn), tab:active_pane())
+    local new = restore(kept, kept.root and is_open(kept.root), function(spawn)
+      return window:mux_window():spawn_tab(spawn)
+    end)
+    if new then
+      return new:activate()
     end
   end
 end
@@ -591,15 +693,16 @@ if unix then
       local window, first, active
       local restored = { active = 0, tabs = {} }
       for index, tab in ipairs(kept.tabs or {}) do
-        local spawn = spawn_of(tab, tab.root and roots[tab.root])
-        if spawn then
-          local new, pane
+        local new, pane = restore(tab, tab.root and roots[tab.root], function(spawn)
           if window then
-            new, pane = window:spawn_tab(spawn)
-          else
-            new, pane, window = wezterm.mux.spawn_window(spawn)
-            opened[#opened + 1] = restored
+            return window:spawn_tab(spawn)
           end
+          local new, pane
+          new, pane, window = wezterm.mux.spawn_window(spawn)
+          opened[#opened + 1] = restored
+          return new, pane, window
+        end)
+        if new then
           roots[tab.root or ''] = true
           first = first or new
           if index - 1 == tonumber(kept.active) then
