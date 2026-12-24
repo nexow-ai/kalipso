@@ -506,3 +506,30 @@ fn a_reopened_agent_tab_reaches_its_program_with_the_resume_flags() {
         term.contents()
     );
 }
+
+#[test]
+fn a_reopened_shell_resumes_the_agent_it_ran_and_nothing_else() {
+    assert_eq!(
+        resume_command("claude").as_deref(),
+        Some("claude --continue")
+    );
+    assert_eq!(
+        resume_command("codex").as_deref(),
+        Some("codex resume --last")
+    );
+    assert_eq!(
+        resume_command("aider").as_deref(),
+        Some("aider --restore-chat-history")
+    );
+    // Amp starts a new thread, and other programs aren't agents.
+    for other in ["amp", "vim", "npm", "zsh", "", "claude; rm -rf ~"] {
+        assert_eq!(resume_command(other), None, "{other}");
+    }
+    for agent in AGENTS.iter().filter(|agent| !agent.resume.is_empty()) {
+        let command = resume_command(agent.program).unwrap();
+        assert_eq!(
+            command,
+            format!("{} {}", agent.program, agent.resume.join(" "))
+        );
+    }
+}
