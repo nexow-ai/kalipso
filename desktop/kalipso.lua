@@ -179,9 +179,9 @@ local welcome = {
 
 -- The tabs of Kalipso's windows, kept for its next start: kalipso-cli's `session::window_file`,
 -- next to its settings. A list of windows, each with its tabs and which one is active. A project
--- tab is kept by its folder, which its kalipso-cli tells, and a shell's by where it is. A split
--- tab also keeps its `layout`, each pane by the same. A tab on the welcome isn't kept.
--- kalipso-cli's Ctrl+Q reads it too, for the other tabs.
+-- tab is kept by its folder, which its kalipso-cli tells, and a shell's by where it is and what it
+-- runs. A split tab also keeps its `layout`, each pane by the same. A tab on the welcome isn't
+-- kept. kalipso-cli's Ctrl+Q reads it too, for the other tabs.
 local config_home = os.getenv 'XDG_CONFIG_HOME'
 if not config_home or config_home == '' then
   config_home = wezterm.home_dir .. '/.config'
@@ -203,6 +203,22 @@ local function write(windows)
     file:close()
     os.rename(record .. '.tmp', record)
     written = json
+  end
+end
+
+-- The program a shell's pane runs in front of it, by the name it was started as: Claude Code's
+-- `claude` rather than the version its executable is named after, and a script's name rather than
+-- its interpreter's. Nil for the shell itself, waiting at its prompt.
+local shells = { sh = true, bash = true, zsh = true, dash = true, fish = true, ksh = true, tcsh = true, nu = true }
+local function program_of(pane)
+  local info = pane:get_foreground_process_info()
+  local argv = info and info.argv or {}
+  local name = (argv[1] or ''):match('[^/]*$'):gsub('^%-', '')
+  if argv[2] and (shells[name] or name:match '^python' or name == 'node' or name == 'bun' or name == 'deno') then
+    name = argv[2]:match('[^/]*$'):gsub('%.[cm]?js$', ''):gsub('%.py$', ''):gsub('%.sh$', '')
+  end
+  if name ~= '' and not shells[name] then
+    return name
   end
 end
 
@@ -274,7 +290,7 @@ local function remember()
             tab, title = { pane = pane:pane_id(), welcome = true }, pane:get_title()
           end
           local cwd = pane:get_current_working_dir()
-          kept = { cwd = cwd and cwd.file_path }
+          kept = { cwd = cwd and cwd.file_path, program = vars.KALIPSO ~= '1' and program_of(pane) or nil }
         end
         if each.is_active then
           kept.active, focused = true, { pane = pane, kept = kept }
@@ -284,7 +300,7 @@ local function remember()
       if not tab then
         -- A shell's, by the one that has the focus, and its first pane, which stays as that moves.
         local kept = focused and focused.kept or boxes[1].pane
-        tab = { pane = info.tab:panes()[1]:pane_id(), cwd = kept.cwd }
+        tab = { pane = info.tab:panes()[1]:pane_id(), cwd = kept.cwd, program = kept.program }
         title = (focused and focused.pane or info.tab:active_pane()):get_title()
       end
       -- Split panes, kept as they're laid out: the shells beside a project, and those of a shell's.
@@ -334,6 +350,12 @@ local function spawn_of(tab, fresh)
     if fresh then
       spawn.set_environment_variables = { KALIPSO_FRESH = '1' }
     end
+  elseif tab.program then
+    -- What it was running: `kalipso-cli --shell` has a coding agent pick up its last session.
+    -- WezTerm drops the variables of a spawn without its args, and with them takes the folder of
+    -- the pane it splits or the tab in front: so they're the default ones, from there.
+    spawn.args = { 'sh', '-c', 'cd "$0"; exec "$@"', dir, table.unpack(config.default_prog) }
+    spawn.set_environment_variables = { KALIPSO_RESUME = tab.program }
   end
   return spawn
 end

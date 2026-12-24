@@ -499,3 +499,65 @@ fn zsh_runs_the_users_own_startup_files_in_order_and_gives_zdotdir_back() {
         "each of the user's files, then theirs is ZDOTDIR again"
     );
 }
+
+/// What `shell` prints to its standard output, interactive, reading `input` with nothing but
+/// `env` and a PATH, or `None` if it isn't installed.
+fn session(shell: &str, args: &[&str], input: &str, env: &[(&str, &str)]) -> Option<String> {
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut child = Command::new(shell)
+        .args(args)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .envs(env.iter().copied())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    child.stdin.take()?.write_all(input.as_bytes()).unwrap();
+    Some(String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap())
+}
+
+#[test]
+fn a_reopened_shell_runs_what_it_was_running_once_and_keeps_it_to_itself() {
+    let base = crate::test_support::dir("shell-resume");
+    let (kalipso, home) = (base.join("kalipso"), base.join("home"));
+    write(&kalipso).unwrap();
+    fs::create_dir_all(&home).unwrap();
+    let (kalipso, home) = (kalipso.to_str().unwrap(), home.to_str().unwrap());
+    let zsh = session(
+        "zsh",
+        &["-l", "-i"],
+        "print -r -- second\nexit\n",
+        &[
+            ("HOME", home),
+            ("ZDOTDIR", kalipso),
+            (RUN_VAR, r#"print -r -- "ran ${KALIPSO_RUN-unset}""#),
+        ],
+    );
+    if let Some(out) = zsh {
+        assert_eq!(out, "ran unset\nsecond\n", "once, before what's typed");
+    }
+    let bash = session(
+        "bash",
+        &["--norc", "-i"],
+        "echo second\nexit\n",
+        &[
+            ("HOME", home),
+            ("KALIPSO_PROMPT", BASH),
+            ("PROMPT_COMMAND", r#"eval "$KALIPSO_PROMPT""#),
+            (RUN_VAR, r#"echo "ran ${KALIPSO_RUN-unset}""#),
+        ],
+    );
+    if let Some(out) = bash {
+        assert_eq!(out, "ran unset\nsecond\n", "once, before what's typed");
+    }
+}
+
+#[test]
+fn the_window_says_what_a_shell_was_running_by_the_name_kalipso_cli_reads() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/desktop/kalipso.lua");
+    let lua = fs::read_to_string(path).unwrap();
+    assert!(lua.contains(&format!("{RESUME_VAR} = tab.program")));
+}

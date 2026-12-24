@@ -5,3 +5,14 @@ ZDOTDIR=$KALIPSO_USER_ZDOTDIR
 [[ $ZDOTDIR == $HOME ]] && unset ZDOTDIR || export ZDOTDIR
 source $_kalipso_zdotdir/branch.zsh
 unset KALIPSO_USER_ZDOTDIR _kalipso_zdotdir
+# What a shell the Kalipso window reopens was running, taken in .zshenv here: it runs at the first
+# prompt, as if typed there, and goes in the history.
+if [[ -n $_kalipso_run ]]; then
+  _kalipso_resume() {
+    add-zsh-hook -d precmd _kalipso_resume
+    print -s -- $_kalipso_run
+    eval $_kalipso_run
+    unset _kalipso_run
+  }
+  autoload -Uz add-zsh-hook && add-zsh-hook precmd _kalipso_resume
+fi
