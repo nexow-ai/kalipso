@@ -20,7 +20,7 @@ environment variables it reads, and what it writes outside its own folder.
 |---|---|
 | `~/.config/kalipso/config.json` | The settings. Under `$XDG_CONFIG_HOME/kalipso` when that's set |
 | `~/.config/kalipso/sessions/` | One file per project: its open files and tabs, saved as they change |
-| `~/.config/kalipso/window.json` | The Kalipso window's tabs, each a project, a shell's folder or the welcome, with its title: the window reopens them when it starts |
+| `~/.config/kalipso/window.json` | The Kalipso window's tabs, each a project, a shell's folder or the welcome, with its title and how its panes were split, each terminal by its folder and what it was running: the window reopens them when it starts |
 | `~/.config/kalipso/update-answered` | The release you last said yes or no to in the Kalipso window, so its other tabs stop asking |
 | `~/.config/kalipso/shell/zsh/` | The startup files zsh tabs and the Kalipso window's zsh start with: they run yours, then add the git branch to the prompt |
 | `~/.claude/ide/<port>.lock` | While kalipso-cli runs: how Claude Code finds the editor. Only your user can read it, and it's removed on quit |
@@ -69,6 +69,7 @@ kalipso-cli reads:
 | `KALIPSO_WELCOME` | Set by the window for a new project tab, and by Alt+O: kalipso-cli opens on the welcome, whatever folder it starts in |
 | `KALIPSO_FRESH` | Set by the window on a duplicated project tab: it starts afresh, with Claude Code in a new conversation, and neither reopens nor saves the project's session, which stays the first tab's |
 | `KALIPSO_CONTINUE` | Set when kalipso-cli reopens after an update: Claude Code continues the conversation it had open |
+| `KALIPSO_RESUME` | Set by the window on a terminal it reopens: the program it was running. If that's a coding agent that can, `kalipso-cli --shell` has it pick up its last session there, typed at the shell's first prompt, in zsh and bash |
 
 Every Terminal pane tab gets `TERM=xterm-256color`, `COLORTERM=truecolor`, `TERM_PROGRAM=kalipso`,
 and the `CLAUDE_CODE_SSE_PORT` and `ENABLE_IDE_INTEGRATION` that point Claude Code at the editor. It
