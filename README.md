@@ -96,7 +96,7 @@ uninstalling.
 | Key | Action |
 |---|---|
 | Alt+← / Alt+→ | Previous / next tab, on across the panes: Files, Changes, History, the editor's files, the Terminal pane's tabs, and round |
-| Alt+1 … Alt+9 | A tab of the focused pane: Alt+2 in the Explorer is Changes. In the Kalipso window only Alt+1 … Alt+4, as Alt+5 to Alt+0 switch its themes |
+| Alt+1 … Alt+9 | A tab of the focused pane: Alt+2 in the Explorer is Changes. |
 | Ctrl+P | Find a file by name |
 | Alt+F | Search the project's text |
 | F1 | Every command, with its keys |
