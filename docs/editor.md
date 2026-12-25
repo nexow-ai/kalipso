@@ -13,7 +13,7 @@ Ctrl+Z undoes. Each open file is a tab, and Kalipso reopens them at their cursor
 | Alt+Shift+T or Alt+U | Reopen the tab closed last, at its cursor. Again for the one before |
 | Alt+Shift+D | Duplicate the tab: a copy of the file beside it, `name copy.rs`, with its unsaved changes, opened in a new tab. A diff's or an untitled file's copy is a new untitled file |
 | Alt+Shift+R | Rename the tab's file, and the tab follows. An untitled file asks where to save it |
-| Alt+1…9 | The first to ninth tab (Alt+1…4 in the Kalipso window, whose Alt+5…0 switch themes) |
+| Alt+1…9 | The first to ninth tab |
 | Alt+PgUp / Alt+PgDn | Previous / next tab |
 
 Diffs, commits and Claude's proposed edits open in tabs of their own. A diff or a commit is read-only,

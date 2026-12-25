@@ -127,13 +127,13 @@ opens just that one.
 
 They are documented in the
 [wezterm-config README](https://github.com/alexcolls/wezterm-config#keybindings). Its shell, prompt and
-git settings aren't part of Kalipso. Alt+1 to Alt+0 switch its ten themes; kalipso-cli's
-[Theme popover](cli.md) has those and ten more, five of them gradients, which the window draws
-behind the text. For the desktop behind the window, [assets/wallpapers](../assets/wallpapers/) has
+git settings aren't part of Kalipso, nor its Alt+1 to Alt+0 themes: the window and its splits wear
+the theme picked in kalipso-cli's [Theme popover](cli.md), one of twenty, five of them gradients,
+which the window draws behind the text. For the desktop behind the window, [assets/wallpapers](../assets/wallpapers/) has
 the logo in a dark and a light 4K wallpaper.
 
-While [kalipso-cli](cli.md) runs, the window passes Alt+←/→ and Alt+1 to Alt+4 through to it, so only
-Alt+5 to Alt+0 still switch themes there. kalipso-cli's own keys are in
+While [kalipso-cli](cli.md) runs, the window passes Alt+←/→ through to it, and Alt+1 to Alt+9 go to
+the pane in front, kalipso-cli's tabs. kalipso-cli's own keys are in
 [Keyboard shortcuts](keys.md). The window adds:
 
 | Key | Action |
@@ -148,7 +148,6 @@ Alt+5 to Alt+0 still switch themes there. kalipso-cli's own keys are in
 | AltGr, then → / ← | Next / previous project tab: tap AltGr (press it and let go), then the arrow. Linux, with a layout that has AltGr |
 | AltGr, then 1 … 9 | Project tab 1 to 9: tap AltGr, then the number. Held down, AltGr and a number still type their character, such as `@` |
 | Ctrl+Shift+1 … 9 | Project tab 1 to 8, and Ctrl+Shift+9 the last, on a US keyboard |
-| Alt+5 … Alt+0 | The window's themes 5 to 10 |
 | Alt+Enter | A small window, and again back to the full screen Kalipso opens as. Also in F1 and the **Layout** popover |
 | Alt+R | Name the tab, in place of its project; an empty name gives it back. Its number and its agents' marks stay |
 
