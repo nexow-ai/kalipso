@@ -106,7 +106,7 @@ marks the current one. A row that runs a command shows its keys at the end, as a
 
 ### Market quotes
 
-Next come market quotes, 75 of them:
+Next come market quotes, 76 of them:
 
 - **Stocks:** the S&P 500, Nasdaq, Dow Jones, Russell 2000, TSX, Bovespa, DAX, Euro Stoxx 50, FTSE
   100, CAC 40, IBEX 35, Nikkei 225, Hang Seng, Shanghai Composite, KOSPI, ASX 200 and Nifty 50.
@@ -116,7 +116,7 @@ Next come market quotes, 75 of them:
   months too, the Nasdaq 100's, crude oil's, gold's and the VIX's own, and the SKEW.
 - **Energy, metals and crops:** WTI and Brent oil, natural gas, gasoline and heating oil; gold,
   silver, platinum, palladium, copper and aluminum; wheat, corn, soybeans, coffee and sugar.
-- **Crypto:** bitcoin, ether, Solana, TRON, XRP, BNB, Cardano and Dogecoin.
+- **Crypto:** bitcoin, ether, Solana, TRON, XRP, BNB, Cardano, Dogecoin and Nano.
 - **FX:** the US dollar index, the pound, euro, and Australian and New Zealand dollars against the
   US dollar, and the US dollar against the yen, Swiss franc, Canadian dollar, Swedish krona,
   Norwegian krone, Polish zloty, yuan, Indian rupee, South Korean won, Singapore dollar, Turkish
