@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.48.1](https://github.com/nexow-ai/kalipso/compare/v0.48.0...v0.48.1) (2026-12-25)
+
+### Bug Fixes
+
+* **desktop:** keep splits in kalipso-cli's theme ([cb797f6](https://github.com/nexow-ai/kalipso/commit/cb797f60a1d051022bfd3d86ef4979604df50915))
+
 ## [0.48.0](https://github.com/nexow-ai/kalipso/compare/v0.47.0...v0.48.0) (2026-12-24)
 
 ### Features
