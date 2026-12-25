@@ -84,7 +84,7 @@ local function theme_of(spec)
   }, gradient
 end
 
--- base.lua's themes have no gradient: one picked, from kalipso-cli or Alt+1…0, takes it away.
+-- base.lua's themes have no gradient: one picked, from kalipso-cli, takes it away.
 for i = 1, 10 do
   wezterm.on('trigger-theme-' .. i, function(window)
     local overrides = window:get_config_overrides() or {}
@@ -93,6 +93,15 @@ for i = 1, 10 do
       window:set_config_overrides(overrides)
     end
   end)
+end
+-- The window wears kalipso-cli's theme, its splits too. base.lua's Alt+1…0 would put one of its
+-- own on them, where kalipso-cli doesn't have the focus, and it stayed: they go to the pane in
+-- front instead, which for kalipso-cli is its tabs, Alt+5…9 too.
+for i = #config.keys, 1, -1 do
+  local key = config.keys[i]
+  if key.mods == 'ALT' and key.key:match '^%d$' then
+    table.remove(config.keys, i)
+  end
 end
 
 -- The window holds whole rows, so what's left of them is the margin over kalipso-cli's top

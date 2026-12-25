@@ -2,8 +2,8 @@
 //!
 //! A theme changes the terminal's own colors with escape sequences most terminals understand
 //! (OSC 4, 10, 11 and 12), so everything on screen follows it, Claude Code and shells included.
-//! The first ten are the Kalipso window's (Alt+1 to 0 there, from wezterm-config). The window
-//! gets the others' colors from kalipso-cli, and draws a gradient theme's gradient behind the text.
+//! The first ten are also the Kalipso window's own, wezterm-config's. The window gets the others'
+//! colors from kalipso-cli, and draws a gradient theme's gradient behind the text.
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 

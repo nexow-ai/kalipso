@@ -153,9 +153,8 @@ The footer's **Theme** popover, or "Change the theme or the accent color" in F1,
 themes, five of them gradients, or your terminal's own colors, and an accent color for the focused
 pane and the selection. Themes set the terminal's own colors, so they work in most terminals and
 color Claude Code and shells too. Kalipso remembers both, and gives the terminal its own colors back
-when it quits. The Kalipso window draws a gradient behind the text; other terminals get its middle
-color. In the Kalipso window, Alt+5 to Alt+0 switch to the window's own themes 5 to 10, as Alt+1 to
-Alt+4 belong to kalipso-cli. Choose "Terminal's own" here to let them show through.
+when it quits. In the Kalipso window the terminals split beside kalipso-cli wear the theme too,
+and a gradient is drawn behind the text; other terminals get its middle color.
 
 ## Global keys
 
@@ -165,7 +164,7 @@ in [Keyboard shortcuts](keys.md).
 | Key | Action |
 |---|---|
 | Alt+←/→ | Previous / next tab, on into the next pane: past the last tab of the Explorer comes the editor's first, past the terminal's last the Files tab. A pane with no tabs is one stop |
-| Alt+1…9 | The focused pane's first to ninth tab: Alt+2 in the Explorer is Changes, Alt+3 in the terminal its third tab. In the Kalipso window only Alt+1…4, as Alt+5 to Alt+0 switch its themes |
+| Alt+1…9 | The focused pane's first to ninth tab: Alt+2 in the Explorer is Changes, Alt+3 in the terminal its third tab |
 | Alt+Shift+←/→ | Move the focused pane's border, or the editor's border on that side. In the Kalipso window they split the window instead: see [Kalipso desktop](desktop.md#keys-and-themes) |
 | Alt+Z | Zoom the focused pane to the whole window, and back |
 | Ctrl+B | Hide / show the Explorer (not in the Terminal pane, where it goes to the tab's program). Going to the Explorer shows it |

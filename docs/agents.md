@@ -133,7 +133,7 @@ Every key goes to the tab's program except the [global keys](cli.md#global-keys)
 | Shift+←/→ | Previous / next tab in the pane |
 | Alt+- | Split the pane in two, one tab above the other, and back to one: see [Two tabs at once](#two-tabs-at-once) |
 | Alt+↑ / Alt+↓ | The half above or below, while the pane is split |
-| Alt+1…9 | The first to ninth tab (Alt+1…4 in the Kalipso window, whose Alt+5…0 switch themes) |
+| Alt+1…9 | The first to ninth tab |
 | Alt+T / Alt+W | New tab / close the tab |
 | Alt+Shift+T / Alt+Shift+D / Alt+Shift+R | Reopen the tab closed last (Alt+U too) / duplicate the tab / rename it |
 | Alt+S | Scroll mode: ↑/↓, PgUp/PgDn and Home/End move back through the tab's last 10,000 lines, or scroll a full-screen program such as Claude Code. Esc or `q` leaves |
