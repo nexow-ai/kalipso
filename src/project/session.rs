@@ -42,8 +42,10 @@ pub fn recent(config: &Path) -> Vec<PathBuf> {
 /// Where the Kalipso window keeps its tabs, next to Kalipso's settings file, `config`. Its
 /// `desktop/kalipso.lua` writes it as they change and reopens them from it. A list of windows,
 /// each `{"active": index, "tabs": [{"pane": id, "root": folder, "unsaved": bool, "agents":
-/// "0 1 0 0"} or {"pane": id, "cwd": folder} or {"pane": id, "welcome": true}]}`: a project
-/// tab, a shell's and one on the welcome, each also with the `"title"` its tab shows.
+/// "0 1 0 0"} or {"pane": id, "cwd": folder, "program": name} or {"pane": id, "welcome": true}]}`:
+/// a project tab, a shell's and one on the welcome, each also with the `"title"` its tab shows and,
+/// when split, its `"layout"`: a tree of `{"split": "Right" or "Bottom", "size": share, "first":
+/// …, "second": …}` whose leaves are `{"root": folder}` or `{"cwd": folder, "program": name}`.
 pub fn window_file(config: &Path) -> PathBuf {
     config.with_file_name("window.json")
 }

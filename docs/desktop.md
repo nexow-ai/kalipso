@@ -10,7 +10,8 @@ It keeps its own copy of WezTerm and its config, so a WezTerm you already use is
 ## Launching
 
 - From your applications menu. It reopens the tabs it had when it closed, in the same order: each
-  project with its files and tabs, and each shell in its folder. With none kept, it reopens the
+  project with its files and tabs, each shell in its folder, and the terminals split beside them as
+  they were. With none kept, it reopens the
   project you worked in last, or the first time shows the welcome, to pick a folder or read the
   tutorials. On Windows the Start menu's Kalipso opens PowerShell.
 - From a shell: `kalipso [directory]`. It opens a new window there and gives the shell its prompt back.
@@ -67,7 +68,7 @@ and each row shows its keys, which act on the tab in front:
 | Row | Keys | What it does |
 |---|---|---|
 | New project tab | Ctrl+Shift+T | A new tab on the welcome |
-| Reopen the tab closed last | Ctrl+Shift+R | The tab closed last: its project, with its session, or a shell in its folder. Again for the one before |
+| Reopen the tab closed last | Ctrl+Shift+R | The tab closed last: its project, with its session, or a shell in its folder, and the terminals split beside them. Again for the one before |
 | Duplicate | Ctrl+Shift+D | The same project in a new tab. The copy starts afresh, with Claude Code in a new conversation, and leaves the project's saved session to the first tab: it doesn't save its own. A shell's copy starts in the same folder |
 | Rename | Alt+R | Names the tab, in place of its project's name |
 | Close | Ctrl+Shift+W | Closes the tab. A project's kalipso-cli asks first, as Ctrl+Q does, if files are unsaved or Terminal tabs open |
@@ -117,7 +118,9 @@ session. **Ctrl+Q** in a project, with other tabs open, asks what to quit:
 
 Each project saves its own session, its open files and Terminal tabs, as it goes. However the window
 closes, with Ctrl+Q, its last tab or its close button, Kalipso reopens the tabs it had, each project
-with its session. Starting it in a folder other than your home folder, as `kalipso ~/code/app` does,
+with its session. Their splits come back too, each terminal in its folder, and one that was running
+a coding agent, such as Claude Code or Codex, starts it again on its last session there, as if typed
+at its prompt. Starting it in a folder other than your home folder, as `kalipso ~/code/app` does,
 opens just that one.
 
 ## Keys and themes

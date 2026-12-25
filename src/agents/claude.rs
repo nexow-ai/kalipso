@@ -184,6 +184,18 @@ pub fn agent(agent: &Agent, root: &Path, env: &[(String, String)], resume: bool)
     command
 }
 
+/// What picks up the last session in its folder of the coding agent started as `program`, as
+/// typed at a shell: the Kalipso window's, which it reopens with what each was running. `None`
+/// for any other program, and for an agent that can't.
+pub fn resume_command(program: &str) -> Option<String> {
+    if program == "claude" {
+        return Some("claude --continue".to_owned());
+    }
+    let agent =
+        (AGENTS.iter()).find(|agent| agent.program == program && !agent.resume.is_empty())?;
+    Some(format!("{program} {}", agent.resume.join(" ")))
+}
+
 /// `root` as Claude Code names its folder of conversations: every character but ASCII letters
 /// and digits made a `-`.
 pub fn folder_name(root: &Path) -> String {

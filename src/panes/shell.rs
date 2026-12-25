@@ -20,6 +20,13 @@ const ZSH: [(&str, &str); 4] = [
 /// What bash runs before each prompt.
 const BASH: &str = include_str!("shell/branch.bash");
 
+/// Set by the Kalipso window on a shell it reopens: the program it was running, see
+/// `desktop/kalipso.lua`. A coding agent picks up its last session there, through `RUN_VAR`.
+pub const RESUME_VAR: &str = "KALIPSO_RESUME";
+/// A command the shell runs once it's up, as if typed at its first prompt, see `shell/zshrc` and
+/// `shell/branch.bash`.
+pub const RUN_VAR: &str = "KALIPSO_RUN";
+
 /// Makes `command`, the user's own shell, show the git branch in its prompt.
 pub fn hook(command: &mut CommandBuilder) {
     if cfg!(windows) {
