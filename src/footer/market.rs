@@ -15,7 +15,7 @@ use crate::app::Event;
 /// The footer's labels, Yahoo's symbols, what they are and their category, one of [`CATEGORIES`], in
 /// the footer's order. Every 20 are a request (see [`fetch`]). Some, such as `CC=F`, `CT=F` and `TON11419-USD`, have no history, so
 /// they'd be missing from the longer timeframes: check before adding one.
-pub const SYMBOLS: [(&str, &str, &str, &str); 75] = [
+pub const SYMBOLS: [(&str, &str, &str, &str); 76] = [
     ("VIX", "^VIX", "CBOE volatility index", "Options"),
     ("SP500", "^GSPC", "S&P 500", "Stocks"),
     ("NASDAQ", "^IXIC", "Nasdaq Composite", "Stocks"),
@@ -73,6 +73,7 @@ pub const SYMBOLS: [(&str, &str, &str, &str); 75] = [
     ("BNB", "BNB-USD", "BNB in US dollars", "Crypto"),
     ("ADA", "ADA-USD", "Cardano in US dollars", "Crypto"),
     ("DOGE", "DOGE-USD", "Dogecoin in US dollars", "Crypto"),
+    ("XNO", "XNO-USD", "Nano in US dollars", "Crypto"),
     ("GBP", "GBPUSD=X", "GBP/USD", "FX"),
     ("EUR", "EURUSD=X", "EUR/USD", "FX"),
     ("AUD", "AUDUSD=X", "AUD/USD", "FX"),
