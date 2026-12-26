@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.49.0](https://github.com/nexow-ai/kalipso/compare/v0.48.1...v0.49.0) (2026-12-26)
+
+### Features
+
+* **market:** add Nano (XNO-USD) to the footer's crypto quotes ([f8b90ee](https://github.com/nexow-ai/kalipso/commit/f8b90ee0546ebd5c5685deffdebbb8883e959301))
+
 ## [0.48.1](https://github.com/nexow-ai/kalipso/compare/v0.48.0...v0.48.1) (2026-12-25)
 
 ### Bug Fixes
