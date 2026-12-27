@@ -79,6 +79,16 @@ and in terminals with the kitty keyboard protocol: kitty, foot, Ghostty, and Wez
 `claude -p hello` in a terminal tab to see what it says. Pull requests also need the
 [GitHub CLI](https://cli.github.com/) logged in (`gh auth status`) and an `origin` remote to push to.
 
+## The App view says a tool is missing
+
+- **Browser**: it runs Chrome, Chromium, Brave or Edge, as installed. `sudo apt install chromium`
+  on Debian or Ubuntu, `brew install --cask chromium` on macOS.
+- **Mobile**: install [Android Studio](https://developer.android.com/studio), and make an emulator
+  in its Device Manager. If the SDK isn't in `~/Android/Sdk` or `~/Library/Android/sdk`, set
+  `ANDROID_HOME` to it. A phone plugged in needs USB debugging on, and its prompt answered.
+- **Desktop windows** on Linux: `sudo apt install xvfb xdotool ffmpeg`. Without them, programs still
+  run in the tab, and their windows open on your desktop.
+
 ## Pictures look blocky
 
 Pictures show real pixels in terminals that can draw them: the Kalipso window, WezTerm, kitty,
