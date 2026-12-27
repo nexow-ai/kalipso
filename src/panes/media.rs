@@ -1,12 +1,13 @@
 //! Pictures in the editor: image files, the preview of an SVG, a PDF's pages and videos.
 
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdout, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, MouseButton, MouseEventKind};
 use image::imageops::FilterType;
@@ -32,6 +33,60 @@ static PICKER: OnceLock<Picker> = OnceLock::new();
 /// the answer.
 pub fn init() {
     let _ = PICKER.set(Picker::from_query_stdio().unwrap_or_else(|_| Picker::halfblocks()));
+    PIXEL_MOUSE.store(asks_pixel_mouse(), Ordering::Relaxed);
+}
+
+/// Turns on telling where the mouse is in pixels rather than cells (DEC mode 1016), and off.
+pub const PIXEL_MOUSE_ON: &str = "\x1b[?1016h";
+pub const PIXEL_MOUSE_OFF: &str = "\x1b[?1016l";
+static PIXEL_MOUSE: AtomicBool = AtomicBool::new(false);
+
+/// Whether the terminal can tell where the mouse is in pixels, as WezTerm, kitty and foot can: the
+/// App view's buttons can be smaller than a cell.
+pub fn pixel_mouse() -> bool {
+    PIXEL_MOUSE.load(Ordering::Relaxed)
+}
+
+/// Asks the terminal whether it knows mode 1016, then for its attributes, which every terminal
+/// answers, so one that doesn't know the first question isn't waited for.
+fn asks_pixel_mouse() -> bool {
+    let mut out = std::io::stdout();
+    if (out
+        .write_all(b"\x1b[?1016$p\x1b[c")
+        .and_then(|()| out.flush()))
+    .is_err()
+    {
+        return false;
+    }
+    let end = Instant::now() + Duration::from_millis(500);
+    let mut said = Vec::new();
+    while !said.ends_with(b"c") {
+        let left = end.saturating_duration_since(Instant::now()).as_millis() as i32;
+        let mut stdin = libc::pollfd {
+            fd: libc::STDIN_FILENO,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        let mut chunk = [0u8; 64];
+        // SAFETY: poll gets one valid pollfd, and read a buffer of the length it's told.
+        let read = unsafe {
+            if libc::poll(&mut stdin, 1, left) <= 0 {
+                break;
+            }
+            libc::read(libc::STDIN_FILENO, chunk.as_mut_ptr().cast(), chunk.len())
+        };
+        if read <= 0 {
+            break;
+        }
+        said.extend_from_slice(&chunk[..read as usize]);
+    }
+    knows_pixel_mouse(&said)
+}
+
+/// Whether the answer says mode 1016 is on (1) or off (2). A terminal without it says 0.
+fn knows_pixel_mouse(said: &[u8]) -> bool {
+    let said = String::from_utf8_lossy(said);
+    (said.split_once("\x1b[?1016;")).is_some_and(|(_, state)| state.starts_with(['1', '2']))
 }
 
 fn picker() -> &'static Picker {
@@ -212,6 +267,15 @@ pub fn draw(frame: &mut Frame, area: Rect, shown: &mut Shown) {
         height: area.height - 1,
         ..area
     };
+    draw_picture(frame, room, shown);
+    let caption = Paragraph::new(shown.caption.as_str())
+        .style(Style::new().fg(theme::MUTED))
+        .centered();
+    frame.render_widget(caption, Rect::new(area.x, area.bottom() - 1, area.width, 1));
+}
+
+/// The picture alone, fitted and centered in `room`. Returns the cells it fills.
+pub fn draw_picture(frame: &mut Frame, room: Rect, shown: &mut Shown) -> Rect {
     let fits = shown
         .protocol
         .size_for(Resize::Fit(None), Size::new(room.width, room.height));
@@ -222,10 +286,7 @@ pub fn draw(frame: &mut Frame, area: Rect, shown: &mut Shown) {
         height: fits.height.min(room.height),
     };
     frame.render_stateful_widget(StatefulImage::default(), at, &mut shown.protocol);
-    let caption = Paragraph::new(shown.caption.as_str())
-        .style(Style::new().fg(theme::MUTED))
-        .centered();
-    frame.render_widget(caption, Rect::new(area.x, area.bottom() - 1, area.width, 1));
+    at
 }
 
 /// The rows of a figure that are in `area`: its bottom when its top is scrolled away.
@@ -248,15 +309,23 @@ pub fn failed(frame: &mut Frame, area: Rect, err: &str) {
 
 /// The room in `area` for a picture with its caption under it, in pixels.
 fn room(area: Rect) -> (u32, u32) {
+    pixels(Rect {
+        height: area.height.saturating_sub(1),
+        ..area
+    })
+}
+
+/// The size of `area` in pixels.
+pub fn pixels(area: Rect) -> (u32, u32) {
     let (width, height) = cell_size();
     (
         u32::from(area.width) * u32::from(width.max(1)),
-        u32::from(area.height.saturating_sub(1)) * u32::from(height.max(1)),
+        u32::from(area.height) * u32::from(height.max(1)),
     )
 }
 
 /// `size` scaled to fit `room`, and no wider than `widest`, in whole pixels.
-fn fit((width, height): (f64, f64), room: (u32, u32), widest: f64) -> (u32, u32) {
+pub fn fit((width, height): (f64, f64), room: (u32, u32), widest: f64) -> (u32, u32) {
     let scale = (f64::from(room.0) / width)
         .min(f64::from(room.1) / height)
         .min(widest / width);
@@ -479,6 +548,41 @@ fn clock(seconds: f64) -> String {
     }
 }
 
+/// The newest picture of something moving, for the next draw to show.
+pub type Latest = Arc<Mutex<Option<RgbImage>>>;
+
+/// Reads the raw frames ffmpeg prints, `width` by `height`, into `latest`, on a thread. Each wakes
+/// `tx`, but with `changes` only those that differ from the one before.
+pub fn read_frames(
+    mut out: ChildStdout,
+    (width, height): (u32, u32),
+    latest: Latest,
+    tx: Option<SyncSender<Event>>,
+    changes: bool,
+) {
+    thread::spawn(move || {
+        let mut frame = vec![0; width as usize * height as usize * 3];
+        let mut before = Vec::new();
+        while out.read_exact(&mut frame).is_ok() {
+            if changes && frame == before {
+                continue;
+            }
+            *latest.lock().unwrap() = RgbImage::from_raw(width, height, frame.clone());
+            // A screen that is behind skips frames.
+            let woken = (tx.as_ref()).is_none_or(|tx| tx.try_send(Event::Frame).is_ok());
+            // One it wasn't told of must not count as seen, or a picture that stops there stays.
+            if changes && woken {
+                before.clone_from(&frame);
+            }
+        }
+        // But the draw must see that it ended, by this reader letting go of its frames.
+        drop(latest);
+        if let Some(tx) = &tx {
+            let _ = tx.send(Event::Frame);
+        }
+    });
+}
+
 /// A video, its frames made by ffmpeg and drawn as pictures, its sound played by ffplay.
 pub struct Video {
     path: PathBuf,
@@ -490,7 +594,7 @@ pub struct Video {
     /// ffmpeg making the frames, and ffplay playing the sound.
     children: Vec<Child>,
     /// The newest frame ffmpeg made, for the next draw to show.
-    latest: Arc<Mutex<Option<RgbImage>>>,
+    latest: Latest,
     /// The room the last draw had, in pixels, which the frames are made to fit.
     room: (u32, u32),
     /// What the still frame shown was grabbed for: the room, and the time in milliseconds.
@@ -580,27 +684,13 @@ impl Video {
                 return;
             }
         };
-        let Some(mut out) = frames.stdout.take() else {
+        let Some(out) = frames.stdout.take() else {
             return;
         };
         // A new place for frames: the reader of an ffmpeg stopped before can't show one late.
         self.latest = Arc::default();
-        let (latest, tx) = (Arc::clone(&self.latest), tx.cloned());
-        thread::spawn(move || {
-            let mut frame = vec![0; width as usize * height as usize * 3];
-            while out.read_exact(&mut frame).is_ok() {
-                *latest.lock().unwrap() = RgbImage::from_raw(width, height, frame.clone());
-                // A screen that is behind skips frames.
-                if let Some(tx) = &tx {
-                    let _ = tx.try_send(Event::Frame);
-                }
-            }
-            // But the draw must see that it ended, by this reader letting go of its frames.
-            drop(latest);
-            if let Some(tx) = &tx {
-                let _ = tx.send(Event::Frame);
-            }
-        });
+        let latest = Arc::clone(&self.latest);
+        read_frames(out, (width, height), latest, tx.cloned(), false);
         self.children.push(frames);
         // ponytail: picture and sound are two programs started together, which can drift a few
         // frames apart; play both from one ffmpeg if that shows. Without ffplay it plays silent.

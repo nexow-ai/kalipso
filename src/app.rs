@@ -25,9 +25,14 @@ use crate::agents::skills;
 use crate::footer::market;
 use crate::footer::stats;
 use crate::footer::update;
+use crate::panes::browser::{self, Browser};
 use crate::panes::editor::{self, Doc, Editor, EditorCmd, Proposal, SELECTED};
 use crate::panes::files::{self, FileTree, FilesCmd, safe_join};
+use crate::panes::media;
+use crate::panes::phone::{self, Phone, Target};
+use crate::panes::screen::Screen;
 use crate::panes::term::{self, Kind, Terminals};
+use crate::panes::view::{self, AppView, BROWSER, DESKTOP, Go, MOBILE, Switch};
 use crate::project::lsp::{self, LspEvent, SERVERS, Servers};
 use crate::project::search;
 use crate::project::session;
@@ -37,6 +42,7 @@ use crate::repo::git::{self, Ref};
 use crate::repo::graph;
 use crate::ui::commands::{self, Action, Command, Place, Popover};
 use crate::ui::modal::{Modal, Then, draw_chart, draw_modal, draw_shell, rank};
+use crate::ui::start::{Act, Row, Start};
 use crate::ui::theme;
 use crate::ui::welcome::{self, home};
 use crate::ui::widgets::{TabHits, action_row, tab_line};
@@ -61,6 +67,13 @@ const WINDOW_CATCH_UP: Duration = Duration::from_secs(5);
 const CARRY_ON_WIDTH: usize = 90;
 /// Columns a pane keeps when the border beside it is dragged.
 const MIN_PANE_WIDTH: u16 = 10;
+/// The start pages, as `App::starts` has them.
+const EDITOR_START: usize = 0;
+const TERMINAL_START: usize = 1;
+/// The command the start pages' "See the app" runs.
+const SEE_APP: &str = "App view: see the app, or back to the code";
+/// The most files changed in git the Editor's start page lists.
+const CHANGED_ROWS: usize = 5;
 
 // The popovers' settings, as their rows read. A row's text says what choosing it does.
 const THEME: &str = "Theme: ";
@@ -222,6 +235,13 @@ pub enum Event {
     Quotes(usize, Option<Vec<market::Quote>>),
     /// What Claude wrote for the editor's request with this id.
     Assist(u64, assist::Reply),
+    /// What a thread of the App view's with this id says: its browser, phone or program's.
+    Live {
+        id: u64,
+        message: Value,
+    },
+    /// The phones there are, for the App view's Mobile tab.
+    Devices(phone::Devices),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -239,6 +259,14 @@ impl Focus {
             Focus::Files => " 1 Explorer ",
             Focus::Editor => " 2 Editor ",
             Focus::Claude => " 3 Terminal ",
+        }
+    }
+
+    /// Its title while the App view takes its place.
+    fn app_title(self) -> &'static str {
+        match self {
+            Focus::Claude => " 3 App ",
+            _ => " 2 App ",
         }
     }
 }
@@ -519,6 +547,12 @@ pub struct App {
     history_graph: usize,
     pub editor: Editor,
     pub claude: Terminals,
+    /// The Editor's and the Terminal pane's start pages, for when they're empty.
+    starts: [Start; 2],
+    /// The App view, which can take the Editor's place or the Terminal pane's.
+    pub view: AppView,
+    /// Where the mouse is in pixels, when the terminal says so.
+    mouse_pixels: Option<(u32, u32)>,
     pub servers: Servers,
     pub modal: Option<Modal>,
     /// Shown in the status line until the next key press, or for [`MESSAGE_SECONDS`].
@@ -673,6 +707,9 @@ impl App {
             history_graph: 0,
             editor,
             claude: Terminals::new(root.clone(), tx.clone()),
+            starts: Default::default(),
+            view: AppView::new(root.clone(), tx.clone()),
+            mouse_pixels: None,
             servers,
             root,
             tx,
@@ -896,6 +933,7 @@ impl App {
                 let (focus, left) = (self.focus, self.left);
                 let items = commands_where(&|command| match command.place {
                     Place::Here => !command.keys.is_empty(),
+                    Place::Outside => focus == Focus::Editor,
                     Place::Pane(pane) => pane == focus,
                     Place::Left(tab) => focus == Focus::Files && tab == left,
                 });
@@ -1073,17 +1111,7 @@ impl App {
                 let title = format!("Clone a repository into {shown}/: its URL");
                 self.prompt_by_button(title, "", Then::Clone);
             }
-            RUN_TASK => {
-                let tasks = tasks::find(&self.root);
-                if tasks.is_empty() {
-                    self.message =
-                        Some("No tasks: no package.json, Cargo.toml, Makefile or justfile".into());
-                    return;
-                }
-                self.keep_anchor();
-                let title = "Run a task in a new terminal tab";
-                self.modal = Some(Modal::pick(title, tasks, Then::RunTask));
-            }
+            RUN_TASK => self.pick_task(),
             REVEAL_ROOT => {
                 self.modal = None;
                 if let Err(err) = term::open_url(&self.root.to_string_lossy()) {
@@ -1102,6 +1130,345 @@ impl App {
                 }
             }
         }
+    }
+
+    /// Asks which of the project's tasks to run in a terminal.
+    fn pick_task(&mut self) {
+        let tasks = tasks::find(&self.root);
+        if tasks.is_empty() {
+            self.message =
+                Some("No tasks: no package.json, Cargo.toml, Makefile or justfile".into());
+            return;
+        }
+        self.keep_anchor();
+        let title = "Run a task in a new terminal tab";
+        self.modal = Some(Modal::pick(title, tasks, Then::RunTask));
+    }
+
+    /// The start page a pane shows, with nothing open in it: an index into `starts`.
+    fn start_in(&self, pane: Focus) -> Option<usize> {
+        if self.view.covers(pane) {
+            return None;
+        }
+        match pane {
+            Focus::Editor => self.editor.docs.is_empty().then_some(EDITOR_START),
+            Focus::Claude => self.claude.tabs.is_empty().then_some(TERMINAL_START),
+            Focus::Files => None,
+        }
+    }
+
+    /// What start page `which` offers now.
+    fn start_rows(&self, which: usize) -> Vec<Row> {
+        const REOPEN: &str = "Reopen the tab closed last";
+        let mut rows = vec![Row::heading("Start")];
+        let links: &[&str] = if which == EDITOR_START {
+            rows.extend([
+                Row::command("Find a file", "Find a file by name"),
+                Row::command("New file", "Editor: new untitled file"),
+                Row::command("Search the project's text", "Search the project's text"),
+            ]);
+            if self.editor.can_reopen() {
+                rows.push(Row::command(REOPEN, REOPEN));
+            }
+            let readme = (["README.md", "readme.md", "README"].iter())
+                .map(|name| self.root.join(name))
+                .find(|path| path.is_file());
+            if let Some(path) = readme {
+                rows.push(Row::new("Read the README", "", Act::Open(path)));
+            }
+            rows.push(Row::command("See the app", SEE_APP));
+            let changed: Vec<Row> = (self.status.iter())
+                .filter(|(_, path)| path.is_file())
+                .take(CHANGED_ROWS)
+                .map(|(code, path)| {
+                    let label = self.display_path(path);
+                    Row::new(label, code.trim(), Act::Open(path.clone()))
+                })
+                .collect();
+            if !changed.is_empty() {
+                rows.push(Row::heading("Changed in git"));
+                rows.extend(changed);
+            }
+            &["Ask in the editor", "Find and read", "The editor"]
+        } else {
+            rows.extend([
+                Row::command("Terminal", "New terminal tab"),
+                Row::command("Claude Code", "New Claude Code tab"),
+                Row::command("Codex", "New Codex tab"),
+                Row::command("Another coding agent…", "New tab: pick a coding agent"),
+                Row::new("Run a task…", "", Act::Task),
+            ]);
+            if self.claude.can_reopen() {
+                rows.push(Row::command(REOPEN, REOPEN));
+            }
+            rows.push(Row::command("See the app", SEE_APP));
+            &["A team of agents", "Agents that carry on", "Coding agents"]
+        };
+        rows.push(Row::heading("Learn"));
+        rows.extend(links.iter().filter_map(|title| Row::link(title)));
+        rows.push(Row::command(
+            "Every command and its keys",
+            "Show every command",
+        ));
+        rows
+    }
+
+    /// Does what a start page's row says.
+    fn run_start(&mut self, act: Act) {
+        match act {
+            Act::Command(name) => {
+                if let Some(command) = commands::named(name) {
+                    self.run_command(command);
+                }
+            }
+            Act::Open(path) => self.open_file(&path),
+            Act::Link(url) => self.open_url(url.to_owned()),
+            Act::Task => self.pick_task(),
+            Act::App(go) => self.go_app(go),
+        }
+    }
+
+    /// Back to the pane `pane` itself, from the App view, and there.
+    fn go_to(&mut self, pane: Focus) {
+        if self.view.covers(pane) {
+            self.view.hide();
+        }
+        self.set_focus(pane);
+    }
+
+    /// Whether the focus is on the Terminal pane's tabs, whose programs get keys like Ctrl+P.
+    fn in_terminal(&self) -> bool {
+        self.focus == Focus::Claude && !self.view.covers(Focus::Claude)
+    }
+
+    /// Alt+A: the App view, or with the focus on it, back to the code.
+    fn toggle_app(&mut self) {
+        if self.view.covers(self.focus) {
+            return self.go_to(self.focus);
+        }
+        self.view.show();
+        self.set_focus(self.view.side);
+    }
+
+    /// Alt+Shift+A: moves the App view to the Terminal pane's place, or back to the Editor's.
+    fn move_app(&mut self) {
+        self.view.side = match self.view.side {
+            Focus::Editor => Focus::Claude,
+            _ => Focus::Editor,
+        };
+        self.view.show();
+        self.set_focus(self.view.side);
+    }
+
+    /// What a row of the App view's start pages does.
+    fn go_app(&mut self, go: Go) {
+        match go {
+            Go::Browse(address) => self.browse(address),
+            Go::Address => {
+                let title = "Go to: a port, a file or an address";
+                self.modal = Some(Modal::input(title, &self.view.address, Then::Address));
+            }
+            Go::DevServer(task) => {
+                if let Err(err) = self.claude.new_shell_in(&self.root) {
+                    self.message = Some(err);
+                    return;
+                }
+                self.claude.type_text(&format!("{task}\r"));
+                self.view.awaiting = true;
+                self.message = Some(format!("Starting {task} in a Terminal tab…"));
+            }
+            Go::Device(serial) => {
+                let devices = self.view.devices.clone().unwrap_or_default();
+                let name = (devices.running.iter())
+                    .find(|(known, _)| *known == serial)
+                    .map_or(serial.clone(), |(_, name)| name.clone());
+                self.show_phone(Target::Device(serial, name));
+            }
+            Go::Emulator(avd) => {
+                let devices = self.view.devices.clone().unwrap_or_default();
+                let used = devices
+                    .running
+                    .into_iter()
+                    .map(|(serial, _)| serial)
+                    .collect();
+                self.show_phone(Target::Emulator(avd, used));
+            }
+            Go::Simulator(id) => {
+                let devices = self.view.devices.clone().unwrap_or_default();
+                let name = (devices.simulators.iter())
+                    .find(|(known, _)| *known == id)
+                    .map_or(id.clone(), |(_, name)| name.clone());
+                self.show_phone(Target::Simulator(id, name));
+            }
+            Go::Look => {
+                self.view.devices = None;
+                self.view.refresh();
+            }
+            Go::Run(command) => self.run_app(&command),
+            Go::RunTyped => {
+                let title = "Run, in the project's folder";
+                self.modal = Some(Modal::input(title, &self.view.command, Then::RunApp));
+            }
+        }
+    }
+
+    /// Opens `address` in the App view's Browser, starting it first.
+    fn browse(&mut self, address: String) {
+        self.view.set_tab(BROWSER);
+        if let Some(browser) = &mut self.view.browser {
+            return browser.go(address);
+        }
+        let Some(program) = browser::program() else {
+            self.message = Some(browser::MISSING.into());
+            return;
+        };
+        let profile = (self.servers.config_path.with_file_name("browser"))
+            .join(claude::folder_name(&self.root));
+        match Browser::start(&program, &profile, &self.root, address, self.tx.clone()) {
+            Ok(mut started) => {
+                (started.size, started.turned) = (self.view.size, self.view.turned);
+                self.view.browser = Some(started);
+            }
+            Err(err) => self.message = Some(format!("Can't start the browser: {err}")),
+        }
+    }
+
+    fn show_phone(&mut self, target: Target) {
+        self.view.set_tab(MOBILE);
+        self.view.phone = None;
+        match Phone::start(target, self.tx.clone()) {
+            Ok(phone) => self.view.phone = Some(phone),
+            Err(err) => self.message = Some(err),
+        }
+    }
+
+    /// Runs `command` in the App view's Desktop, in place of what runs there.
+    fn run_app(&mut self, command: &str) {
+        let command = command.trim();
+        if command.is_empty() {
+            return;
+        }
+        self.view.set_tab(DESKTOP);
+        self.view.close(DESKTOP);
+        let pane = self.areas.get(self.view.side);
+        let room = media::pixels(Rect {
+            height: pane.height.saturating_sub(4),
+            width: pane.width.saturating_sub(2),
+            ..pane
+        });
+        match Screen::start(command, &self.root, room, self.tx.clone()) {
+            Ok(started) => self.view.screen = Some(started),
+            Err(err) => self.message = Some(format!("Can't run {command}: {err}")),
+        }
+    }
+
+    /// Opens the next thing the App view needs asked or said, when no popup is in the way, and
+    /// answers no to a question whose popup was put away.
+    fn pull_asks(&mut self) {
+        let answering = matches!(
+            self.modal,
+            Some(
+                Modal::Input {
+                    then: Then::Answer,
+                    ..
+                } | Modal::Confirm {
+                    then: Then::Answer,
+                    ..
+                } | Modal::Pick {
+                    then: Then::Answer,
+                    ..
+                }
+            )
+        );
+        if !answering && let Some(tab) = self.view.asking.take() {
+            self.view.answer(tab, None);
+        }
+        while self.modal.is_none() && self.ask.is_none() {
+            let Some((tab, ask)) = self.view.next_ask() else {
+                return;
+            };
+            self.needs_draw = true;
+            let question = match ask {
+                view::Ask::Message(text) => {
+                    self.message = Some(text);
+                    continue;
+                }
+                view::Ask::Copy(text) => {
+                    self.message = Some(format!("Copied {} characters.", text.chars().count()));
+                    self.copy(text);
+                    continue;
+                }
+                view::Ask::Open(url) => {
+                    self.open_url(url);
+                    continue;
+                }
+                view::Ask::Ended(why) => {
+                    self.view.close(tab);
+                    self.message = Some(why);
+                    continue;
+                }
+                view::Ask::Address(now) => {
+                    let title = "Go to: a port, a file or an address";
+                    self.modal = Some(Modal::input(title, &now, Then::Address));
+                    continue;
+                }
+                view::Ask::Command(now) => {
+                    let title = "Run, in the project's folder";
+                    self.modal = Some(Modal::input(title, &now, Then::RunApp));
+                    continue;
+                }
+                view::Ask::Confirm(title) => Modal::Confirm {
+                    title,
+                    then: Then::Answer,
+                },
+                view::Ask::Text(title, value) => Modal::input(title, &value, Then::Answer),
+                view::Ask::Choose(items, at) => {
+                    let mut pick = Modal::pick("Choose", items, Then::Answer);
+                    if let Modal::Pick { selected, .. } = &mut pick {
+                        *selected = at;
+                    }
+                    pick
+                }
+                view::Ask::File => Modal::pick(
+                    "Upload a file of the project",
+                    files::all_files(&self.root),
+                    Then::Answer,
+                ),
+            };
+            self.modal = Some(question);
+            self.view.asking = Some(tab);
+        }
+    }
+
+    /// Each second: finds the dev servers the Terminal tabs started, for the App view's Browser.
+    fn tend_view(&mut self) {
+        if !self.view.shown {
+            return;
+        }
+        if self.view.tab == BROWSER && self.view.browser.is_none() {
+            let text = self.claude.texts();
+            let before = self.view.servers.len();
+            if let Some(address) = self.view.update_servers(&text) {
+                self.browse(address);
+            }
+            self.needs_draw |= self.view.servers.len() != before;
+        }
+        if self.ticks.is_multiple_of(5) && !self.view.running(self.view.tab) {
+            self.view.refresh();
+            self.needs_draw = true;
+        }
+    }
+
+    /// A mouse report in cells, where the terminal sends pixels: where the pixel is kept.
+    fn in_cells(&mut self, mut mouse: MouseEvent) -> MouseEvent {
+        self.mouse_pixels = None;
+        if media::pixel_mouse() {
+            let (width, height) = media::cell_size();
+            self.mouse_pixels = Some((u32::from(mouse.column), u32::from(mouse.row)));
+            mouse.column /= width.max(1);
+            mouse.row /= height.max(1);
+        }
+        mouse
     }
 
     /// Where new projects and clones go: next to this one.
@@ -1277,7 +1644,7 @@ impl App {
             return;
         }
         self.modal = None;
-        self.set_focus(Focus::Claude);
+        self.go_to(Focus::Claude);
         let tabs = self.claude.programs();
         let runs = |tab: &&term::Running| tab.kind.name() == spec.program;
         if !tabs.iter().any(|tab| tab.active && runs(&tab)) {
@@ -1545,7 +1912,8 @@ impl App {
     fn run_command(&mut self, command: &commands::Command) {
         match command.place {
             Place::Here => {}
-            Place::Pane(pane) => self.set_focus(pane),
+            Place::Outside => self.set_focus(Focus::Editor),
+            Place::Pane(pane) => self.go_to(pane),
             Place::Left(tab) => {
                 self.set_focus(Focus::Files);
                 self.set_left(tab);
@@ -1575,6 +1943,9 @@ impl App {
             return;
         };
         self.message = session::restore(&saved, &self.root, &mut self.editor, &mut self.claude);
+        if saved["root"].as_str() == Some(&self.root.to_string_lossy()) {
+            self.view.restore(&saved["app"]);
+        }
         self.session = saved;
         self.carry_since = Some(SystemTime::now());
         self.needs_draw = true;
@@ -1657,7 +2028,8 @@ impl App {
 
     /// Saves what's open, when it has changed, so closing the window loses none of it.
     fn save_session(&mut self) {
-        let now = session::save(&self.root, &self.editor, &self.claude);
+        let mut now = session::save(&self.root, &self.editor, &self.claude);
+        now["app"] = self.view.saved();
         if now == self.session || self.fresh {
             return;
         }
@@ -2006,7 +2378,7 @@ impl App {
 
     /// Goes to the Claude pane, starting Claude Code if no tab is open, and types `text`.
     fn type_in_claude(&mut self, text: &str) {
-        self.set_focus(Focus::Claude);
+        self.go_to(Focus::Claude);
         if self.claude.tabs.is_empty()
             && let Err(err) = self.claude.new_tab(Kind::Claude, None)
         {
@@ -2202,7 +2574,7 @@ impl App {
                 self.editor
                     .apply_edit(index, start, end, &assist::fit(start, end, code));
                 self.ask = None;
-                self.set_focus(Focus::Editor);
+                self.go_to(Focus::Editor);
                 self.message = Some("Claude's edit is selected. Ctrl+Z undoes it.".to_owned());
             }
             Reply::Complete(_) => {}
@@ -2497,7 +2869,7 @@ impl App {
                     Some(text) if !text.is_empty() => {
                         self.editor
                             .open_view(format!("{path} {base}...{head}"), &text);
-                        self.set_focus(Focus::Editor);
+                        self.go_to(Focus::Editor);
                     }
                     _ => self.message = Some(format!("Can't show how {path} changed.")),
                 }
@@ -2511,7 +2883,7 @@ impl App {
                     .file_name()
                     .map_or(String::new(), |n| n.to_string_lossy().into_owned());
                 self.editor.open_view(format!("{name} diff"), &text);
-                self.set_focus(Focus::Editor);
+                self.go_to(Focus::Editor);
             }
             _ => self.open_file(&path),
         }
@@ -2527,7 +2899,7 @@ impl App {
         match git::show(&self.root, hash) {
             Some(text) => {
                 self.editor.open_view(hash.to_owned(), &text);
-                self.set_focus(Focus::Editor);
+                self.go_to(Focus::Editor);
             }
             None => self.message = Some(format!("Can't show commit {hash}.")),
         }
@@ -2865,7 +3237,7 @@ impl App {
             Ok(plan) if self.stop_waiting() => {
                 self.editor
                     .open_view("commits to make".into(), &plan.preview());
-                self.set_focus(Focus::Editor);
+                self.go_to(Focus::Editor);
                 let title = match plan.commits.len() {
                     1 => "Make this commit?".to_owned(),
                     count => format!("Make these {count} commits?"),
@@ -2920,7 +3292,7 @@ impl App {
             Ok(draft) if self.stop_waiting() => {
                 self.editor
                     .open_view("pull request".into(), &draft.preview());
-                self.set_focus(Focus::Editor);
+                self.go_to(Focus::Editor);
                 self.modal = Some(Modal::Confirm {
                     title: format!(
                         "Push {} and open this pull request into {}?",
@@ -2983,7 +3355,7 @@ impl App {
     /// Opens a Claude tab that starts on `prompt`.
     fn ask_claude(&mut self, prompt: &str) {
         match self.claude.new_tab(Kind::Claude, Some(prompt)) {
-            Ok(()) => self.set_focus(Focus::Claude),
+            Ok(()) => self.go_to(Focus::Claude),
             Err(err) => self.message = Some(format!("Can't start Claude Code: {err}")),
         }
     }
@@ -3273,7 +3645,10 @@ impl App {
             Event::Input(TermEvent::Key(key)) if key.kind != KeyEventKind::Release => {
                 self.press(key)
             }
-            Event::Input(TermEvent::Mouse(mouse)) => self.on_mouse(mouse),
+            Event::Input(TermEvent::Mouse(mouse)) => {
+                let mouse = self.in_cells(mouse);
+                self.on_mouse(mouse)
+            }
             Event::Input(TermEvent::Paste(text)) => self.on_paste(&text),
             Event::Input(TermEvent::Resize(..)) => self.needs_draw = true,
             Event::Input(_) => {}
@@ -3294,6 +3669,7 @@ impl App {
                 self.idle = self.idle.saturating_add(1);
                 self.ask_to_carry_on();
                 self.offer_update();
+                self.tend_view();
                 // The quotes that don't fit take turns.
                 self.needs_draw |= !self.quotes.is_empty() && self.ticks.is_multiple_of(QUOTE_TURN);
                 self.expire_message();
@@ -3336,7 +3712,11 @@ impl App {
             }
             Event::SearchDone { query, hits, more } => self.on_search_done(query, hits, more),
             Event::PtyOutput { id, bytes } => {
+                let screen = self.view.screen.as_mut();
                 match &mut self.modal {
+                    _ if let Some(screen) = screen.filter(|it| it.term_id() == id) => {
+                        screen.feed(&bytes)
+                    }
                     Some(Modal::Shell { term, cwd }) if term.id() == id => {
                         term.feed(&bytes);
                         // A `cd` ends with the prompt coming back.
@@ -3349,7 +3729,11 @@ impl App {
                 self.needs_draw = true;
             }
             Event::PtyExit { id } => {
+                let screen = self.view.screen.as_mut();
                 match &self.modal {
+                    _ if let Some(screen) = screen.filter(|it| it.term_id() == id) => {
+                        screen.on_exit()
+                    }
                     // `exit` in the Project popover's shell closes it.
                     Some(Modal::Shell { term, .. }) if term.id() == id => self.modal = None,
                     _ => self.claude.on_exit(id),
@@ -3416,7 +3800,16 @@ impl App {
                 comparison,
             } => self.on_compared(base, head, comparison),
             Event::Assist(id, reply) => self.on_assist(id, reply),
+            Event::Live { id, message } => {
+                self.view.on_message(id, &message);
+                self.needs_draw = true;
+            }
+            Event::Devices(devices) => {
+                self.view.devices = Some(devices);
+                self.needs_draw = true;
+            }
         }
+        self.pull_asks();
         if input {
             self.idle = 0;
             self.tell_selection();
@@ -3431,7 +3824,7 @@ impl App {
             self.to_terminal += &theme::user_var("KALIPSO_EDGE", edge);
         }
         let half = match self.focus {
-            Focus::Claude => self.claude.half().unwrap_or_default(),
+            Focus::Claude if self.in_terminal() => self.claude.half().unwrap_or_default(),
             _ => "",
         };
         if self.in_window && self.half_sent != Some(half) {
@@ -3527,6 +3920,38 @@ impl App {
         } else if self.ask.is_some() {
             self.on_ask_key(key);
         } else if !self.on_global_key(key) {
+            if self.view.covers(self.focus) {
+                if let Some(act) = self.view.key(key, &self.clipboard) {
+                    self.run_start(act);
+                }
+                return;
+            }
+            if let Some(which) = self.start_in(self.focus) {
+                let page = matches!(
+                    key.code,
+                    KeyCode::Up
+                        | KeyCode::Down
+                        | KeyCode::PageUp
+                        | KeyCode::PageDown
+                        | KeyCode::Home
+                        | KeyCode::End
+                        | KeyCode::Enter
+                );
+                if page && key.modifiers.is_empty() {
+                    if let Some(act) = self.starts[which].key(key) {
+                        self.run_start(act);
+                    }
+                    return;
+                }
+                // The keys of Alt+T's menu work without opening it first.
+                if which == TERMINAL_START
+                    && key.modifiers.is_empty()
+                    && let KeyCode::Char(c) = key.code
+                    && term::MENU_KEYS.contains(c)
+                {
+                    self.claude.new_menu();
+                }
+            }
             match self.focus {
                 Focus::Files => self.on_left_key(key),
                 Focus::Editor => {
@@ -3564,7 +3989,7 @@ impl App {
         // Not in the Claude pane, where Ctrl+P belongs to Claude Code.
         if key.modifiers == KeyModifiers::CONTROL
             && key.code == KeyCode::Char('p')
-            && self.focus != Focus::Claude
+            && !self.in_terminal()
         {
             self.find_file();
             return true;
@@ -3572,7 +3997,7 @@ impl App {
         // Not in the Claude pane either, where Ctrl+B runs a command in the background.
         if key.modifiers == KeyModifiers::CONTROL
             && key.code == KeyCode::Char('b')
-            && self.focus != Focus::Claude
+            && !self.in_terminal()
         {
             self.show_panes(self.hide_files, !self.hide_claude);
             return true;
@@ -3596,6 +4021,10 @@ impl App {
                 KeyCode::Char('t' | 'T') => return self.reopen_tab(),
                 KeyCode::Char('d' | 'D') => return self.duplicate_tab(),
                 KeyCode::Char('r' | 'R') => return self.rename_tab(),
+                KeyCode::Char('a' | 'A') => {
+                    self.move_app();
+                    return true;
+                }
                 _ => return false,
             };
             // Alt+Shift+←/→ moves the focused pane's border, or the editor's on that side.
@@ -3624,21 +4053,26 @@ impl App {
             KeyCode::Left => self.walk_tabs(-1),
             KeyCode::Right => self.walk_tabs(1),
             // The panes sit in one row: only a split Terminal pane has a half above or below.
-            KeyCode::Up | KeyCode::Down if self.focus == Focus::Claude => {
+            KeyCode::Up | KeyCode::Down if self.in_terminal() => {
                 self.claude.climb(key.code == KeyCode::Up)
             }
             KeyCode::Up | KeyCode::Down => {}
             KeyCode::Char(digit @ '1'..='9') => self.show_tab(digit as usize - '1' as usize),
             KeyCode::Char('z') => self.zoom = !self.zoom,
             // Not in the Claude pane, where Alt+F moves a word forward.
-            KeyCode::Char('f') if self.focus != Focus::Claude => self.search_prompt(),
+            KeyCode::Char('f') if !self.in_terminal() => self.search_prompt(),
+            KeyCode::Char('a') => self.toggle_app(),
             KeyCode::Char('t') => self.new_tab(),
             KeyCode::Char('w') => self.close_tab(),
             KeyCode::Char('u') => return self.reopen_tab(),
             KeyCode::Char('o') => self.leave(Then::Switch(None)),
             KeyCode::Home => self.walk_end(true),
             KeyCode::End => self.walk_end(false),
-            KeyCode::Char('k') if self.focus == Focus::Editor => self.mention_in_claude(),
+            KeyCode::Char('k')
+                if self.focus == Focus::Editor && !self.view.covers(Focus::Editor) =>
+            {
+                self.mention_in_claude()
+            }
             KeyCode::Char('k') if self.focus == Focus::Files && self.left == 0 => {
                 self.mention_files(&self.files.targets())
             }
@@ -3718,6 +4152,9 @@ impl App {
     }
 
     fn new_tab(&mut self) {
+        if self.view.covers(self.focus) {
+            return; // Its three tabs are always there.
+        }
         match self.focus {
             Focus::Editor => self.editor.new_untitled(),
             Focus::Claude => self.claude.new_menu(),
@@ -3728,6 +4165,9 @@ impl App {
     /// Alt+Shift+T or Alt+U: opens again the focused pane's tab that closed last. Returns that it took
     /// the key, as the next two do.
     fn reopen_tab(&mut self) -> bool {
+        if self.view.covers(self.focus) {
+            return true;
+        }
         let reopened = match self.focus {
             Focus::Editor => Ok(self.editor.reopen()),
             Focus::Claude => self.claude.reopen(),
@@ -3743,6 +4183,9 @@ impl App {
 
     /// Alt+Shift+D: a new tab like the focused one: a copy of its file, or the same program.
     fn duplicate_tab(&mut self) -> bool {
+        if self.view.covers(self.focus) {
+            return true;
+        }
         let duplicated = match self.focus {
             Focus::Editor => self.editor.duplicate().map(|copy| {
                 if let Some(copy) = copy {
@@ -3762,6 +4205,9 @@ impl App {
     /// Alt+Shift+R: renames the focused tab: its file, a Terminal tab's name, or an untitled
     /// file by saving it.
     fn rename_tab(&mut self) -> bool {
+        if self.view.covers(self.focus) {
+            return true;
+        }
         match self.focus {
             Focus::Editor => match self.editor.doc() {
                 Some(doc) if doc.is_proposal() || doc.is_view() => {
@@ -3795,6 +4241,10 @@ impl App {
     }
 
     fn close_tab(&mut self) {
+        if self.view.covers(self.focus) {
+            // Alt+W ends what the tab shown runs.
+            return self.view.close(self.view.tab);
+        }
         match self.focus {
             Focus::Editor if self.editor.doc().is_some_and(|doc| doc.is_proposal()) => {
                 self.resolve_proposal(false)
@@ -3833,12 +4283,16 @@ impl App {
 
     /// Each pane's count of tabs, and which the focused pane shows: where Alt+←/→ walks from.
     fn stop(&self) -> ([usize; 3], usize) {
-        let tabs = [
+        let mut tabs = [
             LEFT_TABS.len(),
             self.editor.docs.len(),
             self.claude.tabs.len(),
         ];
+        if self.view.shown {
+            tabs[self.view.side as usize] = view::TABS.len();
+        }
         let at = match self.focus {
+            pane if self.view.covers(pane) => self.view.tab,
             Focus::Files => self.left,
             Focus::Editor => self.editor.active,
             Focus::Claude => self.claude.active,
@@ -3877,6 +4331,7 @@ impl App {
     /// Shows the focused pane's tab `index`, if it has one.
     fn show_tab(&mut self, index: usize) {
         match self.focus {
+            pane if self.view.covers(pane) => self.view.set_tab(index),
             Focus::Files if index < LEFT_TABS.len() => self.set_left(index),
             Focus::Editor if index < self.editor.docs.len() => self.editor.active = index,
             Focus::Claude if index < self.claude.tabs.len() => self
@@ -3888,6 +4343,11 @@ impl App {
 
     fn cycle_tab(&mut self, delta: isize) {
         match self.focus {
+            pane if self.view.covers(pane) => {
+                let count = view::TABS.len() as isize;
+                let tab = (self.view.tab as isize + delta).rem_euclid(count) as usize;
+                self.view.set_tab(tab);
+            }
             Focus::Editor => self.editor.cycle(delta),
             Focus::Claude => self.claude.cycle(delta),
             Focus::Files => {
@@ -3899,7 +4359,7 @@ impl App {
 
     fn open_file(&mut self, path: &std::path::Path) {
         match self.editor.open(path) {
-            Ok(()) => self.set_focus(Focus::Editor),
+            Ok(()) => self.go_to(Focus::Editor),
             Err(err) => {
                 self.message = Some(format!("Can't open {}: {err}", self.display_path(path)))
             }
@@ -3989,7 +4449,7 @@ impl App {
                 return;
             }
             FilesCmd::Terminal(dir) => {
-                self.set_focus(Focus::Claude);
+                self.go_to(Focus::Claude);
                 if let Err(err) = self.claude.new_shell_in(&dir) {
                     self.message = Some(format!("Can't open a terminal: {err}"));
                 }
@@ -4461,8 +4921,18 @@ impl App {
                 self.open_project(dir.canonicalize().unwrap_or(dir));
             }
             Then::Clone => self.clone_repo(value.trim())?,
+            Then::Address => {
+                let address = browser::address(value, &self.root);
+                self.browse(address);
+            }
+            Then::RunApp => self.run_app(value),
+            Then::Answer => {
+                if let Some(tab) = self.view.asking.take() {
+                    self.view.answer(tab, Some(value));
+                }
+            }
             Then::RunTask => {
-                self.set_focus(Focus::Claude);
+                self.go_to(Focus::Claude);
                 (self.claude.new_shell_in(&self.root))
                     .map_err(|err| format!("Can't open a terminal: {err}"))?;
                 // Typed, so it waits for the shell to start, and Enter runs it.
@@ -4721,6 +5191,7 @@ impl App {
                     ask.input.insert(&text.replace(['\r', '\n'], " "));
                 }
             }
+            None if self.view.covers(self.focus) => self.view.paste(text),
             None if self.focus == Focus::Editor => self.editor.paste(text),
             None if self.focus == Focus::Claude => self.claude.paste(text),
             // Terminals that turn Ctrl+V into a paste still paste files here.
@@ -4736,6 +5207,7 @@ impl App {
     /// asked, the Editor opens them, and the Terminal pane @-mentions them to an agent or types
     /// their paths at a shell's prompt.
     fn place_drop(&mut self, paths: Vec<PathBuf>) {
+        self.go_to(self.focus); // The Editor's or the Terminal's, not the App view's.
         match self.focus {
             Focus::Files => {
                 self.set_left(0);
@@ -4789,7 +5261,15 @@ impl App {
         if self.modal.is_some() {
             return self.on_modal_mouse(mouse);
         }
+        let under = self.areas.pane_at(mouse.column, mouse.row);
         if mouse.kind == MouseEventKind::Moved {
+            for start in &mut self.starts {
+                self.needs_draw |= start.hover(mouse.column, mouse.row);
+            }
+            self.needs_draw |= self.view.hover(mouse.column, mouse.row);
+            if under.is_some_and(|pane| self.view.covers(pane)) && self.modal.is_none() {
+                self.view.mouse(mouse, self.mouse_pixels);
+            }
             return;
         }
         if self.ask.is_some() {
@@ -4831,13 +5311,21 @@ impl App {
                 _ => self.window_drag = None,
             }
         }
+        if mouse.kind == MouseEventKind::Down(MouseButton::Left)
+            && let Some(switch) = self.view.switch_at(mouse.column, mouse.row)
+        {
+            return match switch {
+                Switch::Code => self.go_to(self.view.side),
+                Switch::App => self.toggle_app(),
+                Switch::Move => self.move_app(),
+            };
+        }
         if self.drag_border(mouse) {
             return;
         }
-        let under = self.areas.pane_at(mouse.column, mouse.row);
         // A right-click on an editor or Terminal tab shows it, and opens its menu.
         if mouse.kind == MouseEventKind::Down(MouseButton::Right)
-            && let Some(pane) = under
+            && let Some(pane) = under.filter(|&pane| !self.view.covers(pane))
             && let Some(index) = match pane {
                 Focus::Editor => self.editor.tab_at(mouse.column, mouse.row),
                 Focus::Claude => self.claude.tab_at(mouse.column, mouse.row),
@@ -4849,7 +5337,7 @@ impl App {
             self.anchor = Some(Rect::new(mouse.column, mouse.row, 1, 1));
             return self.open_popover(Popover::Tab);
         }
-        self.track_selection(mouse, under);
+        self.track_selection(mouse, under.filter(|&pane| !self.view.covers(pane)));
         let target = match mouse.kind {
             MouseEventKind::Down(_) => {
                 if let Some(pane) = under {
@@ -4860,6 +5348,18 @@ impl App {
             MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => under,
             _ => Some(self.focus),
         };
+        if target.is_some_and(|pane| self.view.covers(pane)) {
+            if let Some(act) = self.view.mouse(mouse, self.mouse_pixels) {
+                self.run_start(act);
+            }
+            return;
+        }
+        if let Some(which) = target.and_then(|pane| self.start_in(pane)) {
+            if let Some(act) = self.starts[which].mouse(mouse.kind, mouse.column, mouse.row) {
+                self.run_start(act);
+            }
+            return;
+        }
         match target {
             Some(Focus::Files) => self.on_left_mouse(mouse),
             Some(Focus::Editor) => {
@@ -5113,7 +5613,14 @@ impl App {
     pub fn repaint_all(&mut self) -> bool {
         let covered = self.modal.is_some() || self.ask.is_some();
         let repaint = self.covered_picture && !covered;
-        self.covered_picture = covered && self.editor.shows_picture();
+        let picture = match self.view.shown {
+            true => {
+                self.view.shows_picture()
+                    || (self.editor.shows_picture() && !self.view.covers(Focus::Editor))
+            }
+            false => self.editor.shows_picture(),
+        };
+        self.covered_picture = covered && picture;
         repaint
     }
 
@@ -5140,13 +5647,31 @@ impl App {
                 continue;
             }
             let focused = self.focus == pane && self.modal.is_none();
-            let mut block = pane_block(pane, self.focus == pane);
+            let covered = self.view.covers(pane);
+            let title = if covered {
+                pane.app_title()
+            } else {
+                pane.title()
+            };
+            let mut block = pane_block(title, self.focus == pane);
             // The project's name, on the middle pane or the one zoomed in.
+            let sides = (title.width() as u16).max(self.view.switch_width(pane));
             if pane == (if self.zoom { self.focus } else { Focus::Editor }) {
-                block = with_name(block, pane, area.width, &self.project_name());
+                block = with_name(block, sides, area.width, &self.project_name());
             }
             let inner = block.inner(area);
             frame.render_widget(block, area);
+            self.view
+                .draw_switch(frame, area, pane, title.width() as u16);
+            if covered {
+                let still = self.modal.is_some() || self.ask.is_some();
+                let rows = match self.view.running(self.view.tab) {
+                    true => Vec::new(),
+                    false => self.view.rows(self.view.tab),
+                };
+                self.view.draw(frame, inner, focused, still, rows);
+                continue;
+            }
             match pane {
                 Focus::Files => self.draw_left(frame, inner, focused),
                 Focus::Editor => self.editor.draw(frame, inner, focused),
@@ -5155,6 +5680,11 @@ impl App {
                         self.message = Some(err);
                     }
                 }
+            }
+            // After the pane, which may just have opened its first tab.
+            if let Some(which) = self.start_in(pane) {
+                let rows = self.start_rows(which);
+                self.starts[which].draw(frame, inner, rows, focused);
             }
         }
         if let Some(ask) = &mut self.ask {
@@ -5363,6 +5893,7 @@ impl App {
                 Some(files::COMPARE_HINTS)
             }
             Focus::Files => None,
+            pane if self.view.covers(pane) => self.view.hints(),
             Focus::Editor => self.editor.hints(),
             Focus::Claude => self.claude.hints(),
         }?;
@@ -5781,8 +6312,8 @@ fn commit_details(commit: &git::Commit) -> Paragraph<'static> {
 }
 
 /// The bordered frame around a pane, highlighted when focused.
-pub fn pane_block(pane: Focus, focused: bool) -> Block<'static> {
-    let (border, title) = if focused {
+pub fn pane_block(title: &'static str, focused: bool) -> Block<'static> {
+    let (border, style) = if focused {
         (
             Style::new().fg(theme::accent()),
             Style::new()
@@ -5798,15 +6329,15 @@ pub fn pane_block(pane: Focus, focused: bool) -> Block<'static> {
     Block::bordered()
         .border_type(BorderType::Rounded)
         .border_style(border)
-        .title(Span::styled(pane.title(), title))
+        .title(Span::styled(title, style))
 }
 
-/// `block` with the project's name in the middle of its top border, if it fits beside the pane's
-/// own title, `width` columns wide.
-fn with_name(block: Block<'static>, pane: Focus, width: u16, name: &str) -> Block<'static> {
+/// `block` with the project's name in the middle of its top border, if it fits beside what's on
+/// either side of it, `sides` columns at most, on a pane `width` columns wide.
+fn with_name(block: Block<'static>, sides: u16, width: u16, name: &str) -> Block<'static> {
     let name = format!(" {name} ");
     let room = width.saturating_sub(name.width() as u16 + 2) / 2;
-    if room < pane.title().width() as u16 + 2 {
+    if room < sides + 2 {
         return block;
     }
     block.title(Line::styled(name, Style::new().fg(Color::DarkGray)).centered())

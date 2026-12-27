@@ -61,6 +61,12 @@ and move.
 
 The project's name sits in the middle of the editor's top border.
 
+An empty Editor or Terminal pane lists what to do there, with the keys, and pages to read.
+
+**Alt+A** shows the app being made in the Editor's place: a web page, a phone or a desktop program,
+which take clicks and keys. **Alt+Shift+A** moves it to the Terminal pane's place. See
+[The App view](editor.md#the-app-view).
+
 ## The footer
 
 Below the panes is a one-row footer of buttons: **Find** and **Search** run their command, and those

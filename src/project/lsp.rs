@@ -99,10 +99,14 @@ impl Spec {
     }
 
     fn is_installed(&self) -> bool {
-        std::env::var_os("PATH").is_some_and(|paths| {
-            std::env::split_paths(&paths).any(|dir| dir.join(self.command[0]).is_file())
-        })
+        find_program(self.command[0]).is_some()
     }
+}
+
+/// Where the program `name` is on PATH, if it's installed.
+pub fn find_program(name: &str) -> Option<PathBuf> {
+    let paths = std::env::var_os("PATH")?;
+    (std::env::split_paths(&paths).map(|dir| dir.join(name))).find(|path| path.is_file())
 }
 
 /// Which servers could handle a file, installed or not.

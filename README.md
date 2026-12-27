@@ -200,6 +200,9 @@ Of the agents, Claude Code goes furthest: it also connects to the editor.
   Preview/Code buttons switch a Markdown or SVG file to its code.
 - A gutter that marks lines added, changed and deleted since git's HEAD.
 - A fuzzy file finder, and project search that skips gitignored and private files.
+- An [App view](docs/editor.md#the-app-view) (Alt+A) that shows the app being made in place of its
+  code: a web page at phone, tablet or laptop size, an Android phone or emulator, or a desktop or
+  command-line program, all taking clicks and keys.
 - [Language servers](docs/language-servers.md) for Rust, Python, TypeScript and JavaScript, Go and
   C/C++: F12 goes to a definition and F8 to the next problem. Each asks before it starts, because it
   runs the project's code.
