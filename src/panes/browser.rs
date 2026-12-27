@@ -526,7 +526,7 @@ impl Browser {
         let (x, y) = (x * width, y * height);
         let on = (0.0..width).contains(&x) && (0.0..height).contains(&y);
         let (x, y) = (x.clamp(0.0, width - 1.0), y.clamp(0.0, height - 1.0));
-        (on || self.pressed).then(|| (x / self.zoom, y / self.zoom))
+        (on || self.pressed).then_some((x / self.zoom, y / self.zoom))
     }
 
     fn reload(&self) {
