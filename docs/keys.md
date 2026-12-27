@@ -25,6 +25,8 @@ These work in every pane, including inside the Terminal pane's agents and shells
 | Alt+Home / Alt+End | The first tab, in the Explorer / the last tab, in the Terminal pane |
 | Alt+Shift+← / Alt+Shift+→ | Move the focused pane's border, or the editor's border on that side. In the Kalipso window they split it instead |
 | Alt+Z | Zoom the focused pane to the whole window, and back |
+| Alt+A | The App view: the app being made, in a browser, a phone or its own window, in place of the editor. Again, back to the code |
+| Alt+Shift+A | Move the App view to the Terminal pane's place, and back |
 | Alt+O | Open another folder: back to the welcome. The footer's **Project** popover has more ways |
 | F1 | Every command, with its keys |
 | Ctrl+Q | Quit. Asks first when files are unsaved or tabs are open. In the Kalipso window with other tabs, asks whether to quit this tab or all of them |
@@ -194,6 +196,19 @@ accepted with Ctrl+S and rejected with Alt+W. More in [Editor](editor.md).
 | Ctrl+C | Copy the text a drag highlighted, while it shows. Otherwise it goes to the program |
 
 Every other key goes to the tab's program. More in [Coding agents](agents.md).
+
+## App view
+
+| Key | Action |
+|---|---|
+| Alt+1…3 | Browser, Mobile, Desktop |
+| Alt+W | End what the tab runs |
+| Ctrl+L | Browser: go to an address, a port or a file |
+| F5 or Ctrl+R | Browser: reload |
+| F6 | Browser: the next size: Fit, Phone, Tablet, Laptop |
+| Esc | Mobile: Back |
+
+Other keys go to the page, the phone or the program. More in [The App view](editor.md#the-app-view).
 
 In the shell that "Switch from a shell" opens, in the **Project** popover or the welcome, `cd`
 anywhere, then **Ctrl+O** reopens Kalipso in that folder. See [The footer](cli.md#the-footer).

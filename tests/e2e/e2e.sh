@@ -307,7 +307,7 @@ key M-Right; focus "Alt+Right from the editor's last tab returns to the terminal
 key -l 'exit'; key Enter
 gone "exiting closes its tab" "2 claude"
 expect "the tab after it takes its number" "1 claude"
-key M-w; expect "closing the last tab shows a hint" "No tab open"
+key M-w; expect "closing the last tab shows the start page" "Another coding agent"
 key M-t; key 2; key -l 'echo back=$((3+3))'; key Enter
 expect "Alt+T starts a new session" "back=6"
 chmod -x "$CONFIG/bin/claude"

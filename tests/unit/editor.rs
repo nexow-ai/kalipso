@@ -2426,13 +2426,10 @@ fn problems_show_after_their_line_in_their_color() {
 }
 
 #[test]
-fn an_empty_editor_says_how_to_open_a_file() {
+fn an_empty_editor_draws_nothing_leaving_room_for_the_start_page() {
     let mut editor = Editor::default();
     let rows = screen(&mut editor, 60, 2);
-    assert_eq!(
-        rows[0].trim_end(),
-        "Ctrl+P finds a file by name. Alt+T starts a new one."
-    );
+    assert!(rows.iter().all(|row| row.trim().is_empty()), "{rows:?}");
     assert_eq!(
         (editor.hints(), editor.read_only(), editor.shows_picture()),
         (None, false, false)

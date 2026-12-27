@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.50.0](https://github.com/nexow-ai/kalipso/compare/v0.49.0...v0.50.0) (2026-12-27)
+
+### Features
+
+* **ui:** start pages for the empty Editor and Terminal panes ([4f981af](https://github.com/nexow-ai/kalipso/commit/4f981af32b300f37546c9046940be04df0a9b0c9))
+* **view:** see the app being made in a browser, a phone or its own window ([782d7df](https://github.com/nexow-ai/kalipso/commit/782d7df004af9ee159666ec177902eed6cac6cf6))
+
 ## [0.49.0](https://github.com/nexow-ai/kalipso/compare/v0.48.1...v0.49.0) (2026-12-26)
 
 ### Features

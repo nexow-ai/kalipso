@@ -108,6 +108,11 @@ pub enum Then {
     },
     /// F1's list: run the picked command.
     Command,
+    /// The App view's: an address for its Browser, a command for its Desktop, and the answer
+    /// to what the page or program asked.
+    Address,
+    RunApp,
+    Answer,
     /// A footer popover: run the picked command, or change the picked setting and stay open.
     Popover(Popover),
 }
@@ -560,7 +565,7 @@ fn row_width(item: &str, keys: bool) -> usize {
 }
 
 /// A row's keys, as a keycap at the right end of a row `width` wide, after `used` columns.
-fn keycap_spans(keys: &str, used: usize, width: usize) -> [Span<'static>; 3] {
+pub(crate) fn keycap_spans(keys: &str, used: usize, width: usize) -> [Span<'static>; 3] {
     let cap = format!(" {keys} ");
     let gap = width.saturating_sub(used + cap.width() + 1).max(2);
     let style = Style::new().fg(Color::White).bg(Color::DarkGray);
