@@ -356,6 +356,17 @@ fn ctrl_q_asks_while_claude_is_open_and_alt_w_closes_it() {
 }
 
 /// Where `text` starts on a 140×40 screen, as `screen_text` draws it.
+/// Where `text` is on the footer, the last row of a 140 × 40 screen.
+fn in_footer(app: &mut App, text: &str) -> (u16, u16) {
+    let mut terminal = Terminal::new(TestBackend::new(140, 40)).unwrap();
+    terminal.draw(|frame| app.draw(frame)).unwrap();
+    let line = row_text(terminal.backend().buffer(), 39);
+    let col = line
+        .find(text)
+        .unwrap_or_else(|| panic!("no {text:?} in {line}"));
+    (line[..col].chars().count() as u16, 39)
+}
+
 fn find_on_screen(app: &mut App, text: &str) -> (u16, u16) {
     let mut terminal = Terminal::new(TestBackend::new(140, 40)).unwrap();
     terminal.draw(|frame| app.draw(frame)).unwrap();
@@ -2807,8 +2818,8 @@ fn dragging_in_the_claude_pane_copies_but_a_plain_click_does_not() {
     terminal.draw(|frame| app.draw(frame)).unwrap();
     app.claude.close_tab();
     terminal.draw(|frame| app.draw(frame)).unwrap();
-    let claude = app.areas.claude;
-    let (x, y) = (claude.x + 1, claude.y + 1); // "No Claude session open."
+    let first = app.starts[TERMINAL_START].at(1);
+    let (x, y) = (first.x, first.y - 1); // The start page's heading, "Start".
 
     app.handle(mouse(down, x, y));
     app.handle(mouse(up, x, y));
@@ -2820,7 +2831,7 @@ fn dragging_in_the_claude_pane_copies_but_a_plain_click_does_not() {
     app.handle(mouse(up, x + 4, y));
     assert_eq!(app.clipboard, "", "copied on the next draw");
     terminal.draw(|frame| app.draw(frame)).unwrap();
-    assert_eq!(app.clipboard, "No ta");
+    assert_eq!(app.clipboard, "Start");
     assert_eq!(app.message.as_deref(), Some("Copied 5 characters."));
     terminal.draw(|frame| app.draw(frame)).unwrap();
     assert_eq!(
@@ -2843,7 +2854,7 @@ fn dragging_in_the_claude_pane_copies_but_a_plain_click_does_not() {
     app.clipboard.clear();
     let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
     app.handle(Event::Input(TermEvent::Key(ctrl_c)));
-    assert_eq!(app.clipboard, "No");
+    assert_eq!(app.clipboard, "St");
     assert_eq!(app.message.as_deref(), Some("Copied 2 characters."));
     assert!(app.selection.is_none());
 }
@@ -4311,9 +4322,10 @@ fn a_pane_s_border_has_its_title_and_the_project_s_name_only_when_both_fit() {
         (row_text(&buffer, 0), buffer)
     };
     let named = |width| {
+        let sides = Focus::Editor.title().width() as u16;
         with_name(
-            pane_block(Focus::Editor, false),
-            Focus::Editor,
+            pane_block(Focus::Editor.title(), false),
+            sides,
             width,
             "proj",
         )
@@ -4326,11 +4338,11 @@ fn a_pane_s_border_has_its_title_and_the_project_s_name_only_when_both_fit() {
         "{row}"
     );
 
-    let (_, plain) = top(pane_block(Focus::Files, false), 20);
+    let (_, plain) = top(pane_block(Focus::Files.title(), false), 20);
     assert_eq!(plain[(0, 0)].fg, Color::DarkGray, "a faint border");
     assert_eq!(plain[(1, 0)].fg, Color::Gray);
     assert!(!plain[(1, 0)].modifier.contains(Modifier::BOLD));
-    let (row, focused) = top(pane_block(Focus::Files, true), 20);
+    let (row, focused) = top(pane_block(Focus::Files.title(), true), 20);
     assert!(row.starts_with("╭ 1 Explorer "), "{row}");
     assert!(
         focused[(1, 0)].modifier.contains(Modifier::BOLD),
@@ -5622,7 +5634,7 @@ fn the_footer_shows_the_compare_keys_while_the_changes_tab_compares_branches() {
 #[test]
 fn the_footer_s_search_and_find_run_in_the_editor_by_their_buttons() {
     let (mut app, _) = app_in("footer-search");
-    let search = find_on_screen(&mut app, " Search ");
+    let search = in_footer(&mut app, " Search ");
     click(&mut app, search);
     assert_eq!(app.focus, Focus::Editor);
     assert_eq!(prompt(&app), ("Search project".to_owned(), String::new()));
@@ -6304,4 +6316,234 @@ fn alt_z_draws_only_the_focused_pane_with_the_project_s_name_on_it() {
     for title in ["1 Explorer", "2 Editor", "3 Terminal"] {
         assert!(screen.contains(title), "{title}");
     }
+}
+
+/// The whole screen as text, `width` by `height`.
+fn draw_app(app: &mut App, width: u16, height: u16) -> String {
+    let buffer = render(app, width, height);
+    let rows: Vec<String> = (0..height).map(|row| row_text(&buffer, row)).collect();
+    rows.join("\n")
+}
+
+/// The labels of what a start page offers.
+fn offered(app: &App, which: usize) -> Vec<String> {
+    (app.start_rows(which).into_iter())
+        .filter(|row| row.act.is_some())
+        .map(|row| row.label)
+        .collect()
+}
+
+#[test]
+fn every_row_of_the_start_pages_runs_something_that_exists() {
+    let (mut app, dir) = app_in("start-rows");
+    fs::write(dir.join("README.md"), "# Hi\n").unwrap();
+    app.status = vec![
+        ("M".to_owned(), dir.join("README.md")),
+        ("D".to_owned(), dir.join("gone.rs")),
+    ];
+    for which in [EDITOR_START, TERMINAL_START] {
+        let rows = app.start_rows(which);
+        assert!(
+            rows.iter().filter(|row| row.act.is_none()).count() >= 2,
+            "groups"
+        );
+        for row in rows {
+            if let Some(Act::Command(name)) = row.act {
+                assert!(commands::named(name).is_some(), "{name}");
+            }
+        }
+        // A tutorial or docs page renamed in the welcome would go missing here.
+        let rows = app.start_rows(which);
+        let links = rows
+            .iter()
+            .filter(|row| matches!(row.act, Some(Act::Link(_))));
+        assert_eq!(links.count(), 3);
+    }
+    let editor = offered(&app, EDITOR_START);
+    assert!(editor.contains(&"Read the README".to_owned()));
+    assert!(
+        editor.contains(&"README.md".to_owned()),
+        "changed: {editor:?}"
+    );
+    assert!(!editor.contains(&"gone.rs".to_owned()), "deleted");
+    assert!(!editor.contains(&"Reopen the tab closed last".to_owned()));
+    app.open_file(&dir.join("README.md"));
+    app.editor.close(0);
+    assert!(offered(&app, EDITOR_START).contains(&"Reopen the tab closed last".to_owned()));
+}
+
+#[test]
+fn the_empty_editor_opens_what_is_picked_and_keeps_its_own_keys() {
+    let (mut app, dir) = app_in("start-editor");
+    fs::write(dir.join("README.md"), "# Hi\n").unwrap();
+    app.set_focus(Focus::Editor);
+    let screen = draw_app(&mut app, 140, 30);
+    assert!(screen.contains("Find a file") && screen.contains("Learn"));
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    assert!(matches!(
+        app.modal,
+        Some(Modal::Pick {
+            then: Then::OpenFile,
+            ..
+        })
+    ));
+    press(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+    for _ in 0..3 {
+        press(&mut app, KeyCode::Down, KeyModifiers::NONE);
+    }
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    assert_eq!(app.editor.doc().unwrap().title(), "README.md");
+    app.editor.close(0);
+    app.handle(alt(KeyCode::Char('t')));
+    assert_eq!(app.editor.docs.len(), 1, "Alt+T still makes a file");
+}
+
+#[test]
+fn the_empty_terminal_pane_starts_what_is_picked_or_its_menu_key() {
+    let (mut app, _) = app_in("start-terminal");
+    app.set_focus(Focus::Claude);
+    draw_app(&mut app, 140, 30); // Starts the first tab.
+    app.claude.close_tab();
+    let screen = draw_app(&mut app, 140, 30);
+    assert!(screen.contains("Another coding agent"), "{screen}");
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    assert_eq!(app.claude.active_kind(), Some(Kind::Shell));
+    app.claude.close_tab();
+    press(&mut app, KeyCode::Char('2'), KeyModifiers::NONE);
+    assert_eq!(app.claude.active_kind(), Some(Kind::Claude));
+    app.claude.close_tab();
+    press(&mut app, KeyCode::Char('!'), KeyModifiers::NONE);
+    assert!(app.claude.tabs.is_empty(), "not a key of the menu");
+
+    // A click on the Editor's page works from here too.
+    draw_app(&mut app, 140, 30);
+    let mut rows = app.starts[EDITOR_START].rows().iter();
+    let new = rows.position(|row| row.label == "New file").unwrap();
+    let at = app.starts[EDITOR_START].at(new);
+    click(&mut app, (at.x + 3, at.y));
+    assert_eq!((app.focus, app.editor.docs.len()), (Focus::Editor, 1));
+}
+
+/// Alt+Shift+A, as terminals send it.
+fn alt_shift_a() -> Event {
+    let modifiers = KeyModifiers::ALT | KeyModifiers::SHIFT;
+    Event::Input(TermEvent::Key(KeyEvent::new(KeyCode::Char('A'), modifiers)))
+}
+
+#[test]
+fn alt_a_shows_the_app_in_a_pane_s_place_and_alt_shift_a_moves_it() {
+    let (mut app, _) = app_in("app-view");
+    app.set_focus(Focus::Editor);
+    app.handle(alt(KeyCode::Char('a')));
+    assert!(app.view.covers(Focus::Editor) && app.focus == Focus::Editor);
+    let screen = draw_app(&mut app, 140, 30);
+    assert!(
+        screen.contains(" 2 App ") && screen.contains(" Editor  App  → "),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("Go to an address"),
+        "the Browser's page: {screen}"
+    );
+    app.handle(alt(KeyCode::Char('3')));
+    assert_eq!(app.view.tab, DESKTOP, "Alt+3 is its third tab");
+
+    app.handle(alt_shift_a());
+    assert!(app.view.covers(Focus::Claude) && !app.view.covers(Focus::Editor));
+    assert_eq!(app.focus, Focus::Claude);
+    let screen = draw_app(&mut app, 140, 30);
+    assert!(
+        screen.contains(" 3 App ") && screen.contains(" Terminal  App  ← "),
+        "{screen}"
+    );
+    assert!(screen.contains(" 2 Editor "), "the code is back: {screen}");
+
+    // The switcher, on the pane's border: " Terminal " " App " " ← ".
+    let (column, row) = find_on_screen(&mut app, " Terminal  App  ← ");
+    click(&mut app, (column + 3, row));
+    assert!(
+        !app.view.shown && app.focus == Focus::Claude,
+        "the Terminal pane"
+    );
+    let screen = draw_app(&mut app, 140, 30);
+    assert!(screen.contains(" Terminal  App  ← "), "in place: {screen}");
+    click(&mut app, (column + 12, row));
+    assert!(app.view.covers(Focus::Claude));
+    draw_app(&mut app, 140, 30);
+    click(&mut app, (column + 16, row));
+    assert!(app.view.covers(Focus::Editor) && app.focus == Focus::Editor);
+    app.handle(alt(KeyCode::Char('a')));
+    assert!(
+        !app.view.shown && app.focus == Focus::Editor,
+        "back to the code"
+    );
+}
+
+#[test]
+fn opening_a_file_or_an_agent_brings_back_the_pane_the_app_covers() {
+    let (mut app, dir) = app_in("app-uncover");
+    fs::write(dir.join("a.txt"), "a\n").unwrap();
+    app.set_focus(Focus::Editor);
+    app.handle(alt(KeyCode::Char('a')));
+    app.open_file(&dir.join("a.txt"));
+    assert!(!app.view.shown && app.focus == Focus::Editor);
+    assert_eq!(app.editor.doc().unwrap().title(), "a.txt");
+
+    app.handle(alt_shift_a());
+    assert!(app.view.covers(Focus::Claude));
+    app.handle(alt(KeyCode::Char('t')));
+    assert!(app.claude.tabs.is_empty(), "no tab opens behind the App");
+    app.finish(Then::RunTask, "true".into());
+    assert!(!app.view.shown && app.focus == Focus::Claude);
+    assert_eq!(app.claude.tabs.len(), 1);
+}
+
+#[test]
+fn the_desktop_tab_runs_a_typed_command_and_remembers_it_for_next_time() {
+    let (mut app, dir, events) = app_with_events("app-desktop");
+    app.set_focus(Focus::Editor);
+    app.handle(alt(KeyCode::Char('a')));
+    app.handle(alt(KeyCode::Char('3')));
+    let screen = draw_app(&mut app, 140, 30);
+    assert!(screen.contains("Run a command…"), "{screen}");
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    assert_eq!(prompt(&app).0, "Run, in the project's folder");
+    type_text(&mut app, "echo hi-$((40+2))");
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    assert!(app.view.screen.is_some());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let screen = draw_app(&mut app, 140, 30);
+        if screen.contains("hi-42") {
+            break;
+        }
+        assert!(Instant::now() < deadline, "{screen}");
+        if let Ok(event) = events.recv_timeout(Duration::from_millis(100)) {
+            app.handle(event);
+        }
+    }
+
+    // Its command, in the toolbar, is changed in a popup.
+    let at = find_on_screen(&mut app, "echo hi-$((40+2))");
+    click(&mut app, at);
+    assert_eq!(prompt(&app).1, "echo hi-$((40+2))");
+    press(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+
+    // Alt+W ends it, and its page offers it again, here and in the project next time.
+    app.handle(alt(KeyCode::Char('w')));
+    assert!(app.view.screen.is_none());
+    let rows = app.view.rows(DESKTOP);
+    assert!(
+        rows.iter()
+            .any(|row| row.label == "Run again: echo hi-$((40+2))")
+    );
+    app.handle(Event::Tick);
+    let (tx, _rx) = mpsc::sync_channel(8);
+    let mut again = App::new(dir.clone(), tx.clone());
+    again.servers = Servers::with_config(dir.clone(), tx, app.servers.config_path.clone());
+    again.restore_session();
+    assert!(again.view.covers(Focus::Editor));
+    assert_eq!(again.view.tab, DESKTOP);
+    assert_eq!(again.view.command, "echo hi-$((40+2))");
+    assert!(again.view.screen.is_none(), "nothing runs until asked");
 }

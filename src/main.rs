@@ -15,12 +15,16 @@ mod footer {
 }
 /// The panes: Explorer, Editor with its previews, and Terminal with its shells' prompt.
 mod panes {
+    pub mod browser;
     pub mod editor;
     pub mod files;
     pub mod markdown;
     pub mod media;
+    pub mod phone;
+    pub mod screen;
     pub mod shell;
     pub mod term;
+    pub mod view;
 }
 /// What belongs to the open project: language servers, search, its session and its tasks.
 mod project {
@@ -39,6 +43,7 @@ mod repo {
 mod ui {
     pub mod commands;
     pub mod modal;
+    pub mod start;
     pub mod theme;
     pub mod welcome;
     pub mod widgets;
@@ -231,6 +236,7 @@ fn release_terminal() -> io::Result<()> {
         PopKeyboardEnhancementFlags,
         DisableBracketedPaste,
         DisableFocusChange,
+        Print(media::PIXEL_MOUSE_OFF),
         DisableMouseCapture,
         Print(USER_VAR_CLEAR),
         Print(TITLE_POP)
@@ -278,6 +284,10 @@ fn run(
         Print(folder)
     )?;
     let _ = std::env::set_current_dir(&root);
+    // Where the mouse is in pixels, for the App view's pictures, where the terminal can say.
+    if media::pixel_mouse() {
+        execute!(stdout(), Print(media::PIXEL_MOUSE_ON))?;
+    }
     let mut app = App::new(root, tx.clone());
     market::watch(tx.clone());
     stats::watch(tx.clone(), app.in_window);
