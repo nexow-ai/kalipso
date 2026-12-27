@@ -80,24 +80,24 @@ fn pump(screen: &mut Screen, rx: &Receiver<Event>, done: impl Fn(&Screen) -> boo
 fn a_command_runs_in_the_project_and_can_run_again() {
     let dir = crate::test_support::dir("screen-command");
     let (tx, rx) = sync_channel(64);
-    let mut screen = Screen::run("pwd; echo done", &dir, (600, 240), tx, false).unwrap();
+    // The folder by its name: its whole path can be wider than the screen, as on macOS.
+    let command = "basename \"$PWD\"; echo done";
+    let mut screen = Screen::run(command, &dir, (600, 240), tx, false).unwrap();
     pump(&mut screen, &rx, |screen| screen.ended);
     let text = screen.contents();
     assert!(
-        text.contains(&dir.display().to_string()) && text.contains("done"),
+        text.lines().any(|line| line.trim() == "screen-command"),
         "{text}"
     );
+    assert!(text.contains("done"), "{text}");
     let tools = screen.toolbar(true);
     assert_eq!(tools.left[0].button, Button::Again);
-    assert_eq!(tools.middle.label, "pwd; echo done");
+    assert_eq!(tools.middle.label, command);
     assert!(tools.right.is_empty(), "no window");
     screen.press(Button::Again);
     assert!(!screen.ended);
     screen.press(Button::Address);
-    assert_eq!(
-        screen.next_ask(),
-        Some(Ask::Command("pwd; echo done".into()))
-    );
+    assert_eq!(screen.next_ask(), Some(Ask::Command(command.into())));
 }
 
 /// A real window on a hidden display: it shows, as big as the display, and takes typing. Skips
