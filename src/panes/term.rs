@@ -20,7 +20,7 @@ use crate::ui::widgets::{Clicks, TabHits, tab_line};
 
 pub const MENU_HINTS: &str = "↑↓ choose  Enter, 1-9 or a-d start  Esc close  Shift+←→ tabs";
 /// The keys that start each of Alt+T's choices, in order.
-const MENU_KEYS: &str = "123456789abcd";
+pub const MENU_KEYS: &str = "123456789abcd";
 pub const SCROLL_HINTS: &str = "SCROLL MODE  ↑↓ PgUp/PgDn Home/End move  Esc leaves";
 
 const SCROLLBACK: usize = 10_000;
@@ -1167,6 +1167,15 @@ impl Terminals {
     }
 
     /// How many tabs are blocked, working, done and failed, for the window's tab.
+    /// What every tab's screen shows, for the App view to find the servers they started.
+    pub fn texts(&self) -> String {
+        let screens = self.tabs.iter().filter_map(|tab| match tab {
+            Tab::Run(term) => Some(term.parser.screen().contents()),
+            Tab::Menu { .. } => None,
+        });
+        screens.collect::<Vec<_>>().join("\n")
+    }
+
     pub fn statuses(&self) -> [usize; 4] {
         let mut counts = [0; 4];
         for tab in &self.tabs {
@@ -1293,6 +1302,11 @@ impl Terminals {
     fn keep_closed(&mut self, term: &Term, cwd: Option<PathBuf>) {
         let saved = (term.kind, term.session.clone(), term.name.clone(), false);
         self.closed.push((saved, cwd));
+    }
+
+    /// Whether a tab has closed that [`Terminals::reopen`] can open again.
+    pub fn can_reopen(&self) -> bool {
+        !self.closed.is_empty()
     }
 
     /// Alt+Shift+T: opens again the tab that closed last, with its name. A Claude tab resumes
@@ -1535,12 +1549,7 @@ impl Terminals {
                 .map(|err| format!("Can't start Claude Code: {err}"));
         }
         if self.tabs.is_empty() {
-            let hint = Paragraph::new(
-                "No tab open. Alt+T opens a terminal, Claude Code, Codex or another coding agent.",
-            )
-            .style(Style::new().fg(crate::ui::theme::MUTED));
-            frame.render_widget(hint, area);
-            return error;
+            return error; // The app draws the start page.
         }
         let titles: Vec<String> = (self.tabs.iter().enumerate())
             .map(|(index, tab)| tab.title(index + 1))

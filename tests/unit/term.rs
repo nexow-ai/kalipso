@@ -1565,7 +1565,7 @@ fn the_menu_lists_every_choice_with_its_key_and_a_click_on_one_starts_it() {
 }
 
 #[test]
-fn the_first_draw_opens_claude_code_and_an_empty_pane_says_how_to_open_a_tab() {
+fn the_first_draw_opens_claude_code_and_an_empty_pane_is_left_to_the_start_page() {
     let (mut terms, _rx) = terminals("term-first-draw");
     draw_rows(&mut terms, 90, 1);
     assert!(
@@ -1583,8 +1583,7 @@ fn the_first_draw_opens_claude_code_and_an_empty_pane_says_how_to_open_a_tab() {
     assert_eq!(terms.tabs.len(), 1, "only the first draw opens one");
     terms.close_tab();
     let rows = draw_rows(&mut terms, 90, 6);
-    let hint = "No tab open. Alt+T opens a terminal, Claude Code, Codex or another coding agent.";
-    assert_eq!(rows[0], format!("{hint:<90}"));
+    assert!(rows.iter().all(|row| row.trim().is_empty()), "{rows:?}");
 }
 
 #[test]
