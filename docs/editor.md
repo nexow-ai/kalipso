@@ -26,6 +26,10 @@ A right-click on a tab opens its menu: **New tab**, **Reopen the tab closed last
 **Rename** and **Close**, each with its keys on the right. It acts on the tab clicked, which it
 shows first.
 
+With no tab open, the pane lists what to do, with its keys: find, make or search files, read the
+README, open a file changed in git, see the app, and pages to read. ↑/↓ and Enter pick, as does a
+click.
+
 ## Keys
 
 | Key | Action |
@@ -160,3 +164,47 @@ You can edit the proposal before accepting it, or answer in Claude's tab instead
 The link is local: Claude finds the editor's port and a token in a lock file under `~/.claude/ide`,
 which only your user can read, and the lock file goes when kalipso-cli quits. See
 [Settings and files](configuration.md).
+
+## The App view
+
+**Alt+A**, or **App** at the right of the Editor's top border, shows the app being made in place of
+its code, for when you'd rather see it than read it. It has three tabs:
+
+- **Browser**: a page in your own Chrome or Chromium, run hidden. Its first page lists the dev
+  servers the Terminal tabs started, the project's `dev` or `start` task, its `index.html`, and
+  any address. Ctrl+L goes to an address (a port alone, like `5173`, is on `localhost`), F5
+  reloads, and F6 changes the size: **Fit** the pane, **Phone**, **Tablet** or **Laptop**, where
+  **Turn** rotates a phone or tablet. Clicks, typing, the wheel, copy and paste reach the page, and
+  its dialogs, lists and file uploads open as Kalipso's popups. **Open** shows the page in your
+  usual browser. Logins stay, in a browser profile of the project's own.
+- **Mobile**: an Android phone plugged in, or an emulator of the Android SDK, which Kalipso starts
+  without a window. Taps, swipes, typing, the wheel and **Back**, **Home** and **Apps** reach it,
+  and Esc or a right click is Back. Kalipso finds the SDK from `ANDROID_HOME` or
+  `ANDROID_SDK_ROOT`, else in `~/Android/Sdk` or `~/Library/Android/sdk`. On a Mac, booted iOS
+  Simulators are listed too, as an experiment: taps need [idb](https://fbidb.io/).
+- **Desktop**: a program run in the project's folder, one of its tasks or a command typed. It runs
+  in a terminal in the tab, which is all a command-line program needs. On Linux with Xvfb, xdotool
+  and ffmpeg, a window it opens shows in the tab, on a hidden display of its own, and takes the
+  mouse and keys: **Window** and **Output** switch between the two. Elsewhere its windows open as
+  usual.
+
+**→** on the border, or **Alt+Shift+A**, moves the App view to the Terminal pane's place, and
+**←** brings it back; the Editor or the Terminal's tabs come back in the pane it leaves, and keep
+running. **Editor** or **Terminal** beside it goes back to the code, as does opening a file or
+starting an agent.
+
+| Key | Action |
+|---|---|
+| Alt+A | The App view, or back to the code |
+| Alt+Shift+A | Move it to the other pane's place |
+| Alt+1…3 | Browser, Mobile, Desktop |
+| Alt+W | End what the tab runs |
+
+Alt+W ends the page, the emulator Kalipso started (never one already running) or the program, and
+quitting Kalipso ends them all. A project remembers the tab, the address, the size and the command
+for next time, and starts none of them until asked.
+
+Pictures come 5 to 15 times a second: enough to use an app, not to judge its animations. A hidden
+App view takes none. Terminals that report the mouse in pixels, like the Kalipso window, click
+exactly where you point; others, at the middle of a character cell. One page, one phone and one
+program run at a time.

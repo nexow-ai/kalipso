@@ -1734,6 +1734,11 @@ impl Editor {
         }
     }
 
+    /// Whether a tab has closed that [`Editor::reopen`] may open again.
+    pub fn can_reopen(&self) -> bool {
+        !self.closed.is_empty()
+    }
+
     /// Opens the file whose tab closed last, at its cursor, skipping those gone or open again.
     /// Returns whether there was one.
     pub fn reopen(&mut self) -> bool {
@@ -2245,10 +2250,7 @@ impl Editor {
         self.cursor_at = None;
         self.ghost_rows = None;
         if self.docs.is_empty() {
-            let hint = Paragraph::new("Ctrl+P finds a file by name. Alt+T starts a new one.")
-                .style(Style::new().fg(crate::ui::theme::MUTED));
-            frame.render_widget(hint, area);
-            return;
+            return; // The app draws the start page.
         }
         let titles: Vec<String> = self.docs.iter().map(Doc::title).collect();
         let row = Rect { height: 1, ..area };

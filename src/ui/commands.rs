@@ -10,6 +10,8 @@ use crate::app::{CHANGES, Focus, HISTORY};
 pub enum Place {
     /// Wherever the focus is.
     Here,
+    /// Anywhere but in the Terminal pane, whose programs get those keys.
+    Outside,
     Pane(Focus),
     /// A tab of the Explorer.
     Left(usize),
@@ -127,7 +129,7 @@ const fn window(name: &'static str, keys: &'static str, what: &'static str) -> C
 }
 
 use KeyCode::{Char, F};
-use Place::{Here, Left, Pane};
+use Place::{Here, Left, Outside, Pane};
 
 pub const COMMANDS: &[Command] = &[
     keys("Show every command", "F1", Here, &[(F(1), NONE)]),
@@ -181,19 +183,31 @@ pub const COMMANDS: &[Command] = &[
     keys(
         "Hide or show the Explorer",
         "Ctrl+B",
-        Pane(Focus::Editor),
+        Outside,
         &[(Char('b'), CTRL)],
+    ),
+    keys(
+        "App view: see the app, or back to the code",
+        "Alt+A",
+        Here,
+        &[(Char('a'), ALT)],
+    ),
+    keys(
+        "App view: move it to the other pane",
+        "Alt+Shift+A",
+        Here,
+        &[(Char('A'), ALT.union(SHIFT))],
     ),
     keys(
         "Find a file by name",
         "Ctrl+P",
-        Pane(Focus::Editor),
+        Outside,
         &[(Char('p'), CTRL)],
     ),
     keys(
         "Search the project's text",
         "Alt+F",
-        Pane(Focus::Editor),
+        Outside,
         &[(Char('f'), ALT)],
     ),
     keys(
